@@ -5,3 +5,5 @@ atelier4/
 dev/out/
 CONTRAT*.md
 .claude/
+serveur/node_modules/
+serveur/donnees/

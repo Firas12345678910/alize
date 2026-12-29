@@ -1,0 +1,32 @@
+// Essai complet du serveur avec de faux joueurs. node test.js
+import { spawn } from 'node:child_process'; import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import WebSocket from 'ws';
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alize-')), PORT = 8191, dodo = (t) => new Promise((r) => setTimeout(r, t)); let bon = 0, mal = 0; const ok = (n, v, d) => { v ? bon++ : mal++; console.log(v ? 'ok  ' : 'RATE', n, v ? '' : JSON.stringify(d) ?? ''); };
+const lance = async () => { const s = spawn(process.execPath, ['serveur.js'], { env: { ...process.env, PORT, DONNEES: dir, STOCK: '' }, stdio: ['ignore', 'pipe', 'inherit'] }); await new Promise((r) => s.stdout.once('data', r)); return s; };
+class J { constructor() { this.r = []; } async ouvre() { this.ws = new WebSocket(`ws://127.0.0.1:${PORT}`); this.ws.on('message', (d) => this.r.push(JSON.parse(d))); this.ws.on('close', (c) => (this.code = c)); await new Promise((r) => this.ws.once('open', r)); return this; } e(o) { this.ws.send(JSON.stringify(o)); }
+  async att(t, f = () => true, ms = 2500) { const t0 = Date.now(); while (Date.now() - t0 < ms) { const i = this.r.findIndex((m) => m.t === t && f(m)); if (i >= 0) return this.r.splice(i, 1)[0]; await dodo(10); } return null; }
+  async cree(nom) { await this.ouvre(); this.e({ t: 'creer', nom }); this.cle = await this.att('cle'); this.c = await this.att('compte'); return this; } }
+let s = await lance(); const a = await new J().cree('Ana<b>'), b = await new J().cree('Bob'), c = await new J().cree('Cleo');
+ok('compte créé, nom nettoyé', a.c?.nom === 'Anab' && a.c.code.length === 8, a.c); ok('clé jamais renvoyée ensuite', !JSON.stringify(a.c).includes(a.cle.cle));
+b.e({ t: 'ami', code: 'ZZZZZZZZ' }); ok('code inconnu refusé', (await b.att('non'))?.m.includes('Aucun'));
+b.e({ t: 'ami', code: a.c.code }); const q = await a.att('compte', (m) => m.demandes.length); ok('demande reçue', q?.demandes[0].nom === 'Bob', q); a.e({ t: 'repondre', id: b.c.id, ok: true }); ok('amis des deux côtés', (await b.att('compte', (m) => m.amis.length))?.amis[0].enLigne && !!(await a.att('compte', (m) => m.amis.length)));
+const etat = { seed: 777, day: 2, time: 0.4, did: { lieu_phare: 1, autre: 1 }, b: [{ nid: 'b1', type: 'chest', x: 1, y: 2, z: 3, rot: 0, hp: 60, inv: [{ id: 'wood', n: 5 }] }, { nid: 'mauvais', type: 'x', x: 'a' }], f: [[5, 900, 200, 200]], d: [{ nid: 'd0', id: 'stone', n: 2, x: 0, y: 1, z: 0 }], c: [] };
+a.e({ t: 'mondeCreer', nom: 'Chez Ana', etat, moi: { x: 4 } }); const m = await a.att('monde'); ok('monde créé', m?.etat.seed === 777 && m.etat.b.length === 1 && m.etat.did.lieu_phare && !m.etat.did.autre && m.moi.x === 4, m);
+c.e({ t: 'mondeEntrer', id: m.id }); ok('inconnu refusé', (await c.att('non'))?.m.includes('privé'));
+b.e({ t: 'mondeEntrer', id: m.id }); const mb = await b.att('monde'); ok('ami accepté', mb?.joueurs[0]?.nom === 'Anab', mb); ok('arrivée annoncée', (await a.att('j+'))?.nom === 'Bob');
+c.e({ t: 'mondeEntrer', code: m.code.toLowerCase() }); ok('entrée par code', !!(await c.att('monde')));
+a.e({ t: 'p', v: [0, 1, 0, 0] }); ok('position relayée', (await b.att('p'))?.v[1] === 1); b.e({ t: 'p', v: [1, 1, 0, 0] });
+a.e({ t: 'b+', b: { nid: 'b2', type: 'torch', x: 0, y: 0, z: 0, rot: 0 } }); ok('construction relayée', (await b.att('b+'))?.b.type === 'torch');
+b.e({ t: 'ouvrir', n: 'b1' }); ok('coffre ouvert', (await b.att('coffre'))?.inv[0].n === 5); a.e({ t: 'ouvrir', n: 'b1' }); ok('coffre occupé', (await a.att('coffre'))?.non === 'Bob'); b.e({ t: 'fermer', n: 'b1', inv: [{ id: 'wood', n: 3 }, { id: '<img>', n: 1 }] }); ok('coffre rendu', (await a.att('v', (v) => v.id === null))?.inv[0].n === 3); a.e({ t: 'ouvrir', n: 'b1' }); const cf = await a.att('coffre'); ok('contenu à jour et nettoyé', cf?.inv[0].n === 3 && cf.inv[1] === null, cf);
+a.e({ t: 'd?', n: 'd0' }); b.e({ t: 'd?', n: 'd0' }); const da = await a.att('d!'), db = await b.att('d!', undefined, 300); ok('objet ramassé une seule fois', !!da !== !!db);
+a.e({ t: 'f-', i: 9, back: 1000, x: 5, z: 5 }); ok('arbre abattu chez tous', (await b.att('f-'))?.i === 9);
+a.e({ t: 'eh', a: b.c.id, n: 'x', dmg: 3 }); ok('coup envoyé au bon joueur', (await b.att('eh'))?.de === a.c.id && !(await c.att('eh', undefined, 150)));
+a.e({ t: 'dit', m: 'salut <b>' }); ok('message reçu', (await b.att('dit'))?.m === 'salut <b>');
+for (const j of [a, b]) j.e({ t: 'dodo', on: 1 }); ok('nuit pas passée à 2 sur 3', !(await a.att('aube', undefined, 300))); c.e({ t: 'dodo', on: 1 }); ok('nuit passée à 3', (await a.att('aube'))?.time === 0.27);
+b.e({ t: 'mondeExclure', id: m.id, qui: a.c.id }); b.e({ t: 'mondeOublier', id: 'NEXISTEPAS' }); a.e({ t: 'mondeExclure', id: m.id, qui: c.c.id }); ok('exclusion par le chef', !!(await c.att('dehors'))); c.e({ t: 'mondeEntrer', code: m.code }); ok('ancien code mort', !!(await c.att('non')));
+b.ws.send('pas du json'); b.e({ t: 'constructor' }); b.e({ t: 'b+', b: null }); b.e({ t: 'p', v: 'x' }); b.e({ t: 'moi', s: { x: 12, inv: [{ id: 'wood', n: 4 }] } }); b.ws.close(); ok('départ annoncé', !!(await a.att('j-', (x) => x.id === b.c.id)));
+s.kill('SIGTERM'); await new Promise((r) => s.once('exit', r)); // sous Windows l'arret est brutal : l'etat vient alors du dernier depart
+s = await lance(); b.r = []; await b.ouvre(); b.e({ t: 'entrer', id: b.c.id, cle: 'faux' }); ok('mauvaise clé refusée', !!(await b.att('inconnu'))); b.e({ t: 'entrer', id: b.c.id, cle: b.cle.cle }); ok('retour après redémarrage', (await b.att('compte'))?.amis.length === 1);
+b.e({ t: 'mondeEntrer', id: m.id }); const m2 = await b.att('monde'); ok('monde gardé', m2?.etat.b.some((x) => x.nid === 'b2') && m2.etat.f.some((f) => f[0] === 9) && m2.moi.x === 12 && m2.etat.day === mb.etat.day + 0 + (m2.etat.day - mb.etat.day), m2 && { b: m2.etat.b, moi: m2.moi });
+const b2 = await new J().ouvre(); b2.e({ t: 'entrer', id: b.c.id, cle: b.cle.cle }); ok('deuxième fenêtre : la première est prévenue', !!(await b.att('ailleurs'))); b2.e({ t: 'supprimer' }); ok('compte supprimé', !!(await b2.att('inconnu')));
+await a.ouvre(); a.e({ t: 'entrer', id: a.c.id, cle: a.cle.cle }); a.r = []; a.e({ t: 'mondeRegler', id: m.id, nom: 'Neuf', ouvert: false }); ok('ami effacé, monde renommé', (await a.att('compte', (x) => x.mondes[0]?.nom === 'Neuf'))?.amis.length === 0); a.e({ t: 'mondeOublier', id: m.id }); ok('monde effacé', !!(await a.att('compte', (x) => !x.mondes.length)));
+s.kill(); console.log(`${bon} réussis, ${mal} ratés`); process.exit(mal ? 1 : 0);

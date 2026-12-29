@@ -92,7 +92,7 @@ export class Tribu {
     if (s.hp <= 0) return this.kill(s, dx, dz); if (s.st === 'camp' || s.st === 'go') { s.st = 'hunt'; s.ox = s.x; s.oz = s.z; } if (s.home === 'camp') this.rouse(s); this.snd('goat', s.x, s.y + 1.2, s.z, 0.8, s.K.rate * 1.25);
     if (s.hp < s.max * 0.35 && s.id !== 'grandmasque' && s.st === 'hunt' && !s.fled && rnd() < 0.6) { s.fled = true; this.leave(s); }
   }
-  kill(s, dx, dz) { const C = this.C; s.st = 'dying'; s.dt = 0; s.at = -1; s.dx = dx; s.dz = dz; s.fled = false; s.boom = false; s.back = this.now() + (s.id === 'grandmasque' ? 3 : R2(0.8, 1.4)); this.cry(s, 1, 0.72); for (const [id, a, b, c] of s.D.drops) if (rnd() <= c) this.drop(id, a + floor(rnd() * (b - a + 1)), s.x, s.y + 1, s.z); C.burst(s.x, s.y + 0.5, s.z, 0xfff2d0, 14, 2.6); C.caught(s.id); if (s.id === 'grandmasque') C.ui.msg('Le Grand Masque est tombé. Son trésor est à toi', 5000); this.aim(); }
+  kill(s, dx, dz) { const C = this.C; s.st = 'dying'; s.dt = 0; s.at = -1; s.dx = dx; s.dz = dz; s.fled = false; s.boom = false; s.back = this.now() + (s.id === 'grandmasque' ? 3 : R2(0.8, 1.4)); this.cry(s, 1, 0.72); const par = C.G.net?.tue('tribu', s.i, s.back - this.now()); for (const [id, a, b, c] of s.D.drops) if (rnd() <= c) this.drop(id, a + floor(rnd() * (b - a + 1)), s.x, s.y + 1, s.z); C.burst(s.x, s.y + 0.5, s.z, 0xfff2d0, 14, 2.6); if (!par) C.caught(s.id); if (s.id === 'grandmasque') C.ui.msg('Le Grand Masque est tombé. Son trésor est à toi', 5000); this.aim(); }
   /** Tout le camp se dresse. */
   rouse(by) { for (const s of this.souls) if (s !== by && s.st === 'camp' && s.R) { s.st = 'surge'; s.tm = 0.7 + rnd() * 0.5; s.roar = 1; s.ox = s.x; s.oz = s.z; this.cry(s); } }
   /** Un piege claque : les cachettes proches se vident. */

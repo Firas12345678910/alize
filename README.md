@@ -32,3 +32,11 @@ Le code est dans `src/`, les scripts de test dans `dev/` et `tools/`. Chaque env
 ## Crédits
 
 Fait avec [Three.js](https://threejs.org). Sources et licences des sons : [CREDITS-SONS.md](CREDITS-SONS.md).
+
+## Jouer en ligne
+
+Jusqu'à 8 joueurs dans un même monde : amis, invitations, mondes gardés sur le serveur, discussion (touche T). Le code du serveur est dans `serveur/`.
+
+- **Essayer sur son PC :** `cd serveur && npm ci && node serveur.js`, puis `npm run dev` à la racine et ouvrir `http://localhost:5173/?serveur=ws://localhost:8080`.
+- **Mettre en ligne :** dans Google Cloud Shell, avec un projet dont la facturation est activée : `git clone https://github.com/Firas12345678910/alize && bash alize/serveur/deployer.sh`. Reporter l'adresse obtenue, en `wss://`, dans `src/net/config.js`.
+- **Tests :** `cd serveur && node test.js` pour le serveur, `node dev/coop.mjs` pour deux joueurs.

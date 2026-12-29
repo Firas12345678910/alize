@@ -1,0 +1,9 @@
+{
+  "name": "alize-serveur",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node serveur.js", "test": "node test.js" },
+  "dependencies": { "@google-cloud/firestore": "^9.4.1", "ws": "^8.23.4" }
+}

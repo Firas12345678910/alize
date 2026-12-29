@@ -127,7 +127,7 @@ export class Meteo {
       const fx = -Math.sin(b.yaw), fz = -Math.cos(b.yaw), e = 1.3, h = (x, z) => swellAt(x, z), pt = Math.atan2(h(b.x + fx * e, b.z + fz * e) - h(b.x - fx * e, b.z - fz * e), 2 * e), rl = Math.atan2(h(b.x - fz * 0.8, b.z + fx * 0.8) - h(b.x + fz * 0.8, b.z - fx * 0.8), 1.6);
       const op = b.tp || 0; b.tp = damp(op, k > 0 ? pt : 0, 9, dt); b.tr = damp(b.tr || 0, k > 0 ? rl * 1.15 : 0, 6, dt); if (k <= 0 && Math.abs(b.tp) + Math.abs(b.tr) < 1e-3) b.tp = b.tr = 0;
       m.rotation.order = 'YXZ'; m.rotation.x += b.tp; m.rotation.z += b.tr; m.position.y = Math.max(h(b.x, b.z), C.heightAt(b.x, b.z) + 0.08);
-      if (k <= 0.05) continue; const w = (on ? 1 : 0.35) * k * dt; b.kx += this.wx * 2.1 * w; b.kz += this.wz * 2.1 * w; if (!on) continue;
+      if (k <= 0.05 || (!on && G.net?.on)) continue; const w = (on ? 1 : 0.35) * k * dt; b.kx += this.wx * 2.1 * w; b.kz += this.wz * 2.1 * w; if (!on) continue;
       const side = Math.abs(fx * SEA_DIR[1] - fz * SEA_DIR[0]); b.w += (SEA_DIR[0] * -fz + SEA_DIR[1] * fx) * 0 + Math.sin(C.U.uTime.value * 0.9 + b.x * 0.1) * 0.22 * k * dt;
       if (op < -0.04 && b.tp >= -0.04 && k > 0.35 && b.v > 1.5) { C.burst(b.x + fx * 1.9, b.y + 0.25, b.z + fz * 1.9, 0xe6f6ff, 14, 2.4, 0.07); G.snd.play('splash', { x: b.x, y: 0, z: b.z, vol: 0.5 * k }); }
       const eau = b.eau || 0; b.eau = clamp(eau + (side > 0.8 && k > 0.4 ? 0.05 * k : -0.045) * dt); if (side > 0.8 && k > 0.4) { b.sp = (b.sp || 0) - dt; if (b.sp < 0) { b.sp = 1.3; C.burst(b.x, b.y + 0.4, b.z, 0xdff2ff, 9, 1.7, 0.06); G.snd.play('splash', { x: b.x, y: 0, z: b.z, vol: 0.4 }); } }

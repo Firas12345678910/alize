@@ -86,7 +86,7 @@ export class Drops {
       if (!player) { if (b.suck) this.unsuck(b); continue; } const dx = player.x - b.x, dz = player.z - b.z, dy = player.y + 0.8 - b.y, q = dx * dx + dz * dz;
       if (b.suck) { b.suck += dt / 0.2; if (b.suck >= 1) { const left = take ? take(b.id, b.n, b.d) : 0; if (left > 0) { b.n = left; b.scale = 1 + Math.min(0.45, Math.log2(left) * 0.13); this.unsuck(b); b.no = true; b.wait = 0.5; } else this.drop(b); } else this.pools[b.id].dirty = true; continue; }
       if (b.no) { if (q > 6.2 || (b.no = b.no === true ? 5 : b.no - dt) <= 0) b.no = false; continue; }
-      if (b.wait <= 0 && q < REACH * REACH && dy > -1.5 && dy < 1.9) { b.suck = 1e-6; b.sleep = true; b.mx = b.x; b.my = b.y; b.mz = b.z; } }
+      if (b.wait <= 0 && q < REACH * REACH && dy > -1.5 && dy < 1.9 && (!this.claim || this.claim(b))) { b.suck = 1e-6; b.sleep = true; b.mx = b.x; b.my = b.y; b.mz = b.z; } }
     this.pl = player; this.glint(dt, player);
     // objets endormis dont le support a disparu (mur casse...)
     for (let k = 0; k < 4 && L.length; k++) { const b = L[this.chk++ % L.length]; if (b.sleep && !b.suck && !b.onB && !this.rests(b)) { b.sleep = false; b.still = 0; } }

@@ -24,7 +24,7 @@ export class Sound {
     const gain = (v, to) => { const g = C.createGain(); g.gain.value = v; if (to) g.connect(to); return g; };
     this.comp = C.createDynamicsCompressor(); this.comp.threshold.value = -14; this.comp.ratio.value = 4; this.comp.attack.value = 0.004; this.comp.release.value = 0.18; this.comp.connect(C.destination);
     this.out = gain(this.vol, this.comp);
-    this.lp = C.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 20000; this.lp.Q.value = 0.3; this.lp.connect(this.out);
+    this.lp = C.createBiquadFilter(); this.lp.type = 'lowpass'; this.haut = Math.min(20000, C.sampleRate / 2); this.lp.frequency.value = this.haut; this.lp.Q.value = 0.3; this.lp.connect(this.out);
     this.fx = gain(0.8, this.lp); this.world = gain(1, this.lp); // effets / ambiances, etouffes ensemble sous l'eau
     this.fx.channelCount = 2; this.fx.channelCountMode = 'explicit'; const sp = C.createChannelSplitter(2), mg = C.createChannelMerger(2), xl = gain(0.3), xr = gain(0.3); this.fx.connect(sp); sp.connect(xl, 0); sp.connect(xr, 1); xl.connect(mg, 0, 1); xr.connect(mg, 0, 0); mg.connect(this.lp); // un peu de chaque cote dans l'autre oreille
     this.rev = C.createConvolver(); this.rev.normalize = true; this.wet = gain(0, this.lp); this.rev.connect(this.wet); this.send = gain(1); this.wetOn = false;
@@ -71,7 +71,7 @@ export class Sound {
       let same = 0, old = null; for (const v of this.voices) if (v.name === name && !v.end) { same++; old ||= v; } if (same >= (S.m || 4)) this.cut(old); else if (this.voices.length >= MAX) this.cut(this.voices.find((v) => !v.end) || this.voices[0]);
       const s = C.createBufferSource(); s.buffer = b; s.playbackRate.value = clamp((o?.rate ?? 1) * (1 + (Math.random() * 2 - 1) * (S.p ?? 0.06)), 0.25, 4);
       const g = C.createGain(); g.gain.value = vol * (S.p === 0 ? 1 : 0.9 + Math.random() * 0.2); let e = s, pan = null, f = null;
-      if (d > 6) { f = C.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.2; f.frequency.value = Math.max(700, 19000 * Math.exp(-(d - 6) / (range * 0.42))); e.connect(f); e = f; }
+      if (d > 6) { f = C.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 0.2; f.frequency.value = Math.max(700, Math.min(19000, this.haut) * Math.exp(-(d - 6) / (range * 0.42))); e.connect(f); e = f; }
       e.connect(g); e = g; if (pos) { pan = this.panner(o.x, y, o.z, S.d || 4); g.connect(pan); e = pan; }
       e.connect(S.ui ? this.out : this.fx); if (!S.ui) e.connect(this.send);
       const v = { name, s, g, end: false }; this.voices.push(v); s.onended = () => { const i = this.voices.indexOf(v); if (i >= 0) this.voices.splice(i, 1); v.end = true; for (const q of [s, f, g, pan]) q?.disconnect(); }; s.start(t); return { stop: () => this.cut(v) };
@@ -110,7 +110,7 @@ export class Sound {
     w.amb_cave = cave * (under ? 0.3 : 1); w.amb_under = under ? 1 : 0;
     for (const k in w) this.loop(k, w[k] * calm, k === 'amb_under' ? 0.12 : 0.7);
     this.hearth(e.fires, !under);
-    if (under !== this.under) { this.under = under; this.lp.frequency.setTargetAtTime(under ? 480 : 20000, t, under ? 0.05 : 0.12); }
+    if (under !== this.under) { this.under = under; this.lp.frequency.setTargetAtTime(under ? 480 : this.haut, t, under ? 0.05 : 0.12); }
     if (Math.abs(cave - this.cave) > 0.01) { this.cave = cave; const on = cave > 0.03; if (on !== this.wetOn) { this.wetOn = on; if (on) this.send.connect(this.rev); else this.send.disconnect(); } this.wet.gain.setTargetAtTime(cave * 0.6, t, 0.3); }
     // Cris lointains : mouettes le jour pres du rivage, loups la nuit sur l'ile Blanche
     this.far -= step; if (this.far < 0) { this.far = 9 + Math.random() * 18; if (!under && cave < 0.2 && calm === 1) { const a = Math.random() * 6.283, L = this.L, at = (r, y) => ({ x: L.x + Math.cos(a) * r, y: L.y + y, z: L.z + Math.sin(a) * r }); if (night > 0.6 && is('frost')) this.play('howl', at(55 + Math.random() * 40, 5)); else if (day > 0.5 && !is('frost') && D < 60) this.play('gull', at(18 + Math.random() * 22, 14)); } }
