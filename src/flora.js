@@ -1,0 +1,257 @@
+// Vegetation, roches et gisements : placement par graine, recolte, chute des arbres.
+import { EDGE, HALF, WORLD, SLOPE_MAX } from './size.js';
+import * as THREE from 'three';
+import { rng, clamp, noise } from './util.js';
+import * as WD from './world.js';
+import { M, floraModels } from './models.js';
+import { floraModels2, caveMat, uni, lighten } from './models_flora.js';
+import { scapeAt } from './relief_mer.js';
+import { petits, recoltes } from './x/mer_modeles.js';
+
+// hp, rayon de collision, zone visee (rayon, hauteur), gains, repousse en secondes. tier : pioche minimale
+const tree = (n, hp, r, drop, fx = 0x9a6b42, more) => ({ n, hp, r, pr: r + 0.18, ph: 4, tool: 'axe', drop, back: 1000, solid: 1, fall: 1, fx, ...more });
+const ore = (n, tier, hp, drop, fx) => ({ n, hp, r: 0.8, pr: 1, ph: 1.15, tool: 'pick', need: 'pick', tier, drop, back: 900, solid: 1, fx, ore: 1 });
+const take = (n, pr, ph, drop, back, fx) => ({ n, pick: 1, pr, ph, drop, back, fx });
+export const RES = {
+  palm: tree('Palmier', 10, 0.32, { wood: 5, leaf: 3, coconut: 2 }), tree: tree('Arbre', 13, 0.42, { wood: 8, fiber: 1 }), pine: tree('Sapin enneigé', 12, 0.34, { wood: 6, resin: 2 }), charred: tree('Arbre calciné', 9, 0.34, { wood: 3, coal: 2 }, 0x3a3238), mangrove: tree('Palétuvier', 12, 0.6, { wood: 6, fiber: 2 }),
+  cactus: { n: 'Cactus', hp: 7, r: 0.36, pr: 0.55, ph: 2.6, tool: 'axe', drop: { cactus_fruit: 3, fiber: 1 }, back: 700, solid: 1, fx: 0x6fae4a },
+  rock: { n: 'Rocher', hp: 10, r: 0.85, pr: 1.0, ph: 1.1, tool: 'pick', need: 'pick', tier: 1, drop: { stone: 6 }, back: 900, solid: 1, fx: 0x9aa3b2 },
+  coal: ore('Veine de charbon', 1, 11, { coal: 4, stone: 1 }, 0x3a3d48), copper_ore: ore('Minerai de cuivre', 1, 12, { copper_ore: 4, stone: 1 }, 0xf0803c), iron_ore: ore('Minerai de fer', 1, 14, { iron_ore: 4, stone: 2 }, 0xe0803c),
+  quartz: ore('Amas de quartz', 2, 16, { quartz: 4 }, 0xd8e8ff), silver_ore: ore('Minerai d’argent', 2, 20, { silver_ore: 4, stone: 1 }, 0xe4eef8), sulfur: ore('Croûte de soufre', 2, 14, { sulfur: 4 }, 0xf7e03c), amber: ore('Souche d’ambre', 2, 16, { amber: 3 }, 0xffa928),
+  gold_ore: ore('Minerai d’or', 3, 26, { gold_ore: 4, stone: 1 }, 0xffcb38), jade: ore('Bloc de jade', 3, 26, { jade: 3 }, 0x4fd08a), sapphire: ore('Saphirs', 3, 28, { sapphire: 3 }, 0x3f78ff), ruby: ore('Rubis', 3, 28, { ruby: 3 }, 0xff3a5c), obsidian: ore('Orgues d’obsidienne', 3, 34, { obsidian: 5 }, 0x4a3a70),
+  // propres aux grandes iles (v3)
+  bamboo: { n: 'Bambous', hp: 6, r: 0.55, pr: 0.75, ph: 3.4, tool: 'axe', drop: { wood: 2, fiber: 3 }, back: 600, solid: 1, fx: 0x8fbe46 }, log: { n: 'Tronc couché', hp: 8, r: 0.62, pr: 0.95, ph: 0.85, tool: 'axe', drop: { wood: 5, mushroom: 1 }, back: 1000, solid: 1, fx: 0x9a6b42 },
+  basaltcol: { n: 'Colonnes de basalte', hp: 15, r: 1, pr: 1.15, ph: 2.4, tool: 'pick', need: 'pick', tier: 1, drop: { stone: 9 }, back: 900, solid: 1, fx: 0x5b5563 }, lavabomb: { n: 'Bombe volcanique', hp: 12, r: 0.85, pr: 1.05, ph: 1.2, tool: 'pick', need: 'pick', tier: 1, drop: { stone: 4, coal: 2 }, back: 900, solid: 1, fx: 0xff6a20 },
+  hoodoo: { n: 'Cheminée de fée', hp: 16, r: 0.85, pr: 1, ph: 3.8, tool: 'pick', need: 'pick', tier: 1, drop: { stone: 9 }, back: 1000, solid: 1, fx: 0xd98a58 }, deadtree: { n: 'Arbre mort', hp: 7, r: 0.24, pr: 0.45, ph: 3, tool: 'axe', drop: { wood: 4 }, back: 900, solid: 1, fx: 0xb09a80 },
+  bigshroom: { n: 'Champignon géant', hp: 8, r: 0.42, pr: 0.7, ph: 3.4, tool: 'axe', drop: { mushroom: 4, fiber: 2 }, back: 800, solid: 1, fx: 0xe2603c }, icespike: { n: 'Aiguilles de glace', hp: 14, r: 0.7, pr: 0.95, ph: 2, tool: 'pick', need: 'pick', tier: 2, drop: { quartz: 2 }, back: 900, solid: 1, fx: 0xbfe6ff }, birch: tree('Bouleau givré', 10, 0.24, { wood: 6, fiber: 1 }, 0xe8e4ea),
+  bloom: take('Fleurs de braise', 0.5, 0.7, { coal: 1, fiber: 1 }, 320, 0xff8a2a), agave: take('Agave', 0.6, 0.8, { fiber: 3, cactus_fruit: 1 }, 320, 0x8fd0a8), bones: take('Vieux os', 0.6, 0.6, { tooth: 1 }, 1200, 0xf2e8cc), pitcher: take('Népenthès', 0.55, 0.65, { resin: 1 }, 420, 0xe0486a),
+  berry: take('Buisson à baies', 0.75, 0.8, { berry: 4 }, 300, 0xe0325e), frostberry: take('Baies givrées', 0.75, 0.8, { berry: 5 }, 320, 0x5a68e8), fiber: take('Hautes herbes', 0.5, 0.8, { fiber: 3 }, 260, 0xd6d860), reed: take('Roseaux', 0.55, 1.3, { fiber: 4 }, 280, 0x9ab054),
+  mushroom: take('Champignons', 0.45, 0.6, { mushroom: 2 }, 320, 0xe2603c), glowshroom: take('Champignons luisants', 0.5, 0.65, { glowshroom: 2 }, 400, 0x6ff5cf),
+  stick: take('Branche', 0.45, 0.2, { wood: 1 }, 300, 0x9a6b42), pebble: take('Pierres', 0.4, 0.2, { stone: 1 }, 300, 0x9aa3b2), coco: take('Noix de coco', 0.4, 0.3, { coconut: 1 }, 400, 0x7a4c28),
+  // fonds marins
+  huitre: take('Huître géante', 0.6, 0.7, { pearl: 1 }, 900, 0xffd8ea), corailrouge: take('Corail rouge', 0.55, 0.9, { corail_rouge: 2 }, 600, 0xff3e4c), algues: take('Laminaires', 0.6, 1.3, { fiber: 4 }, 300, 0xb8a03c), ferraille: take('Débris d’épave', 0.65, 0.5, { copper: 1, rope: 1 }, 1400, 0x4aa088), orichalque: take('Filon d’orichalque', 0.9, 1, { orichalque: 2 }, 1200, 0x4fe8b4),
+};
+const CELL = 8, TAU = Math.PI * 2, UP = new THREE.Vector3(0, 1, 0), G = 9.81;
+// affichage : [secteur en m autour du centre de l'ile, distance de vue, ombre, couche 1 (hors reflets), rayon du modele detaille, maille du modele leger]
+const BIG = [160, 1e9, 1, 0, 32, 0], MID = [160, 210, 1, 1, 26, 0.3], LOW = [1e4, 72, 0, 1, 16, 0.12], ORE = [1e4, 120, 1, 1, 22, 0.3], BUSH = [160, 115, 1, 1, 26, 0];
+const HAUT = new Set(['palm', 'tree', 'pine', 'charred', 'mangrove', 'birch', 'deadtree', 'bigshroom', 'bamboo', 'cactus', 'rock', 'basaltcol', 'hoodoo', 'icespike']);
+const CLASS = { palm: BIG, tree: BIG, pine: BIG, charred: BIG, mangrove: BIG, birch: BIG, deadtree: BIG, bigshroom: BIG, bamboo: BUSH, sea: [512, 1e9, 0, 0, 60, 1.3], cactus: [160, 210, 1, 1, 26, 0.14], rock: MID, basaltcol: BIG, hoodoo: BIG, icespike: [160, 230, 1, 1, 30, 0], log: [160, 150, 1, 1, 24, 0.2], lavabomb: MID, bush: BUSH, drybush: BUSH, mossbush: BUSH, berry: BUSH, frostberry: BUSH, drift: [160, 170, 0, 1, 20, 0.4], vent: [160, 150, 1, 1, 20, 0.22], agave: [1e4, 95, 0, 1, 30, 0] };
+for (const k of ['fern', 'flowerA', 'flowerB', 'fiber', 'reed', 'mushroom', 'glowshroom', 'stick', 'pebble', 'coco', 'lily', 'coral', 'weed', 'bloom', 'pitcher', 'bones']) CLASS[k] = LOW;
+const FOND = [1e4, 44, 0, 1, 12, 0.2]; for (const k of ['branche', 'table', 'cerveau', 'gorgone', 'tubes', 'anemone', 'herbe', 'caillou', 'noir', 'vers', 'glace', 'pale', 'lis', 'racine', 'roseau', 'etoile', 'os', 'lueur', 'huitre', 'corailrouge', 'algues', 'ferraille', 'orichalque']) CLASS[k] = FOND; CLASS.lamine = [1e4, 50, 0, 1, 12, 0.3];
+const klass = (t) => CLASS[t] || (RES[t]?.ore ? ORE : MID);
+// tronc : hauteur par variante, rayon du houppier, raideur au sol, couleur des feuilles
+const TRUNK = { palm: { H: [5.4, 6.4, 4.6], R: 0.9, k: 9, y: 0.3, leaf: 0x5fc040, r: 0.2 }, tree: { H: [5, 5.8], R: 2.1, k: 7, y: 0.3, leaf: 0x62c43a, r: 0.26 }, pine: { H: [4.9, 6.1, 3.7], R: 0.75, k: 12, y: 0.3, leaf: 0xe8f4ff, r: 0.18 }, charred: { H: [4.4, 5.1], R: 0.6, k: 16, y: 0.3, leaf: 0x2a262c, r: 0.2 }, mangrove: { H: [4, 4.6], R: 1.5, k: 7, y: 0.05, leaf: 0x86b04a, r: 0.22 }, birch: { H: [5, 6], R: 0.7, k: 14, y: 0.3, leaf: 0xf4f8ff, r: 0.16 } };
+const DECOR = new Set(['bush', 'drybush', 'mossbush', 'fern', 'flowerA', 'flowerB', 'drift', 'vent', 'lily', 'coral', 'weed']);
+// minerais de grotte : [id, poids, profondeur min, max, parois aussi]
+const MINES = {
+  main: [['coal', 5, 0, 0.85], ['copper_ore', 5, 0, 1], ['quartz', 2.6, 0.3, 1]], volcano: [['coal', 4, 0, 0.7], ['sulfur', 4, 0, 1], ['obsidian', 2.6, 0.35, 1], ['ruby', 3, 0.55, 1]], desert: [['iron_ore', 5, 0, 0.85], ['amber', 2.6, 0.2, 1], ['gold_ore', 3.4, 0.35, 1]],
+  swamp: [['quartz', 5, 0, 1], ['jade', 3.4, 0.3, 1]], frost: [['iron_ore', 4, 0, 0.8], ['silver_ore', 4, 0.15, 1], ['sapphire', 3, 0.5, 1]] };
+
+// fonds marins : paysage -> [type, part des cases, taille min, max]
+const ILE = { main: 0, volcano: 1, desert: 2, swamp: 3, frost: 4 }, FONDS = {
+  recif: [['branche', 0.2, 0.9, 2.2], ['table', 0.12, 0.9, 2.3], ['cerveau', 0.09, 0.7, 2], ['gorgone', 0.17, 0.9, 2], ['tubes', 0.09, 0.8, 1.7], ['anemone', 0.08, 0.8, 1.7], ['etoile', 0.03, 0.7, 1.2], ['herbe', 0.05, 0.7, 1.2], ['corailrouge', 0.022, 0.9, 1.3], ['huitre', 0.012, 0.9, 1.2]],
+  laminaires: [['lamine', 0.3, 0.75, 1.45], ['herbe', 0.17, 0.7, 1.4], ['algues', 0.035, 0.9, 1.3], ['caillou', 0.04, 0.6, 1.4], ['gorgone', 0.02, 0.7, 1.1], ['etoile', 0.02, 0.8, 1.2], ['huitre', 0.008, 0.9, 1.1]],
+  roches: [['caillou', 0.15, 0.7, 2.4], ['gorgone', 0.05, 0.7, 1.3], ['tubes', 0.04, 0.7, 1.3], ['anemone', 0.05, 0.8, 1.5], ['herbe', 0.05, 0.7, 1.2], ['etoile', 0.02, 0.8, 1.2], ['huitre', 0.012, 0.9, 1.2]],
+  sable: [['herbe', 0.03, 0.6, 1], ['etoile', 0.035, 0.8, 1.4], ['os', 0.018, 0.8, 1.6], ['caillou', 0.012, 0.5, 1], ['huitre', 0.01, 0.9, 1.3], ['ferraille', 0.007, 0.8, 1.2]],
+  fumeurs: [['noir', 0.16, 0.6, 2], ['vers', 0.08, 0.8, 1.6], ['anemone', 0.02, 0.7, 1.1], ['sulfur', 0.013, 0.8, 1.1]],
+  glace: [['glace', 0.12, 0.7, 1.9], ['pale', 0.11, 0.7, 1.5], ['lis', 0.06, 0.8, 1.5], ['etoile', 0.03, 0.8, 1.3], ['huitre', 0.009, 0.9, 1.1], ['quartz', 0.008, 0.8, 1.1]],
+  vase: [['roseau', 0.16, 0.8, 1.7], ['racine', 0.1, 0.8, 1.9], ['herbe', 0.1, 0.7, 1.3], ['os', 0.015, 0.8, 1.4], ['caillou', 0.02, 0.6, 1.2], ['ferraille', 0.012, 0.8, 1.3]],
+  fosse: [['lueur', 0.15, 0.8, 1.9], ['noir', 0.05, 0.7, 2], ['vers', 0.025, 0.7, 1.3], ['pale', 0.02, 0.8, 1.4], ['lis', 0.03, 0.8, 1.5], ['os', 0.02, 1, 1.8], ['orichalque', 0.012, 0.8, 1.1]] };
+
+// kill/revive mettent a jour l'instance ; "shake = 1" suffit a declencher la secousse
+class Ent { constructor(f, o) { this.f = f; Object.assign(this, o); this._k = 0; this.sdx = 0; this.sdz = 1; } get shake() { return this._k; } set shake(v) { if (v > 0) { this.f.shaking.add(this); if (v >= this._k) this.f.rustle(this); } this._k = v; } }
+Object.defineProperty(Ent.prototype, 'f', { writable: true, enumerable: false });
+class Grid extends Map { key(k) { if (typeof k !== 'string') return k; const [a, b] = k.split(',').map(Number); return cell(a, b); } get(k) { return super.get(this.key(k)); } has(k) { return super.has(this.key(k)); } set(k, v) { return super.set(this.key(k), v); } }
+const cell = (i, j) => (i + 512) * 4096 + j + 512;
+
+// modeles partages entre deux mondes : rien a reconstruire ni a liberer
+let KIT = null; const kit = () => { if (!KIT) { const A = floraModels(), B = floraModels2(); KIT = { ...A, ...B, ...petits(), ...recoltes(), rock: [...A.rock, ...B.rockV] }; } return KIT; }, baked = uni;
+export class Flora {
+  constructor(scene, avoid, { world, caves = null } = {}) {
+    Object.assign(this, { scene, list: [], grid: new Grid(), dead: [], falling: [], pools: new Map(), shaking: new Set(), stumps: [], wd: world, cv: caves, night: 0.4, vt: 0, onLand: null, onBreak: null, onImpact: null, fx: [] });
+    this.models = kit(); this.root = new THREE.Group(); this.root.name = 'flora'; scene.add(this.root);
+    const { heightAt, grassAt, shore, biomeAt, W } = world, r = rng((W.seed ^ 0x5f3759) >>> 0), hole = (x, z, d) => { if (!caves) return false; for (const c of W.caves || []) { const e = c.entrance; if (Math.hypot(e.x - x, e.z - z) < 14) for (const k of [-6.5, -4, -1.5, 1.5]) if (Math.hypot(e.x + (e.dx || 0) * k - x, e.z + (e.dz || 0) * k - z) < 2.6 + d) return true; } return caves.isHole(x, z); };
+    this.slope = (x, z) => Math.hypot(heightAt(x + 0.6, z) - heightAt(x - 0.6, z), heightAt(x, z + 0.6) - heightAt(x, z - 0.6)) / 1.2; const slopeAt = this.slope;
+    const placed = new Map(), pk = (x, z) => cell(Math.floor(x / 8), Math.floor(z / 8)), put = (x, z, d) => { const k = pk(x, z); if (!placed.has(k)) placed.set(k, []); placed.get(k).push([x, z, d]); };
+    this.clair = (W.places || []).flatMap((q) => [[q.x, q.z, q.r + 3.5], ...[7, 14, 21].map((d) => [q.x - Math.sin(q.yaw) * (q.r + d), q.z - Math.cos(q.yaw) * (q.r + d), 3.5 + d * 0.12])]);
+    const far = [...avoid.map((a) => [...a]), ...(W.places || []).map((q) => [q.x, q.z, q.r + 0.6])], reach = this.reachable(heightAt, W.start), useful = (t) => !!RES[t] && !['palm', 'tree', 'pine', 'charred', 'mangrove', 'birch'].includes(t), free = (x, z, d) => { for (const p of far) if (Math.hypot(p[0] - x, p[1] - z) < d + p[2]) return false; const i = Math.floor(x / 8), j = Math.floor(z / 8); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (const p of placed.get(cell(i + a, j + b)) || []) if (Math.hypot(p[0] - x, p[1] - z) < d + p[2]) return false; return true; };
+    const heavy = (t) => t === 'rock' || t === 'drift' || !!RES[t]?.ore, ledge = (x, z, h) => { for (let a = 0; a < 6; a++) if (h - heightAt(x + Math.cos(a * 1.047) * 1.4, z + Math.sin(a * 1.047) * 1.4) > 1.5) return true; return false; }; // pas de bloc en porte-a-faux au bord d'une falaise
+    for (const I of W.islands) {
+      const area = clamp((I.r / 78) ** 2, 0.35, 1.3), R = I.r * 1.25;
+      const sc = (t, count, ok, gap, { s = [0.85, 1.2], keep = true, v = null, lo = -1.5, tries = 130, tilt = 0 } = {}) => {
+        const n = Math.round(count * (I.id === 'main' ? 1 : area)); let k = n * tries, c = 0; const nv = v || [0, this.models[t].length - 1];
+        while (c < n && k-- > 0) { const x = I.x + (r() * 2 - 1) * R, z = I.z + (r() * 2 - 1) * R, h = heightAt(x, z); if (h < lo - 1.4 || !ok(x, z, h) || WD.lavaAt?.(x, z) > 0.12 || (gap > 0.5 && WD.trailAt?.(x, z) > 0.35)) continue; const sh = shore(x, z); if (heavy(t) && ledge(x, z, h)) continue; if (sh < lo || (useful(t) && !reach(x, z)) || biomeAt(x, z) !== I.id || !free(x, z, gap) || hole(x, z, gap)) continue; if (keep) put(x, z, gap * 0.5); this.add(t, x, h, z, r() * TAU, s[0] + r() * (s[1] - s[0]), nv[0] + Math.floor(r() * (nv[1] - nv[0] + 1)), { isl: I.id, tilt }); c++; } };
+      const zPos = (f) => (x, z) => f(x, z) > 0.1, wood = (x, z) => Math.sin(x * 0.045 + 1.3) + Math.cos(z * 0.052 + x * 0.018), flat = (m) => (x, z, h) => h > 0.7 && slopeAt(x, z) < m, lit = (x, z, h) => h > 0.35 && slopeAt(x, z) < 0.6;
+      const sea = (lo, hi) => (x, z, h) => h < -lo && h > -hi, reef = (n, m) => { sc('coral', n, sea(1.5, 7), 1.1, { s: [0.8, 1.7], lo: -45, keep: false }); sc('weed', m, sea(1.1, 8), 0.6, { s: [0.8, 1.6], lo: -45, keep: false }); };
+      // zones : bois, clairieres, champs de pierres... tirees de la graine pour que chaque monde ait les siennes
+      const za = r() * TAU, zone = (k) => (x, z) => Math.sin((x * Math.cos(za + k) + z * Math.sin(za + k)) * 0.052 + k * 2.1) + Math.cos((z * Math.cos(za + k) - x * Math.sin(za + k)) * 0.046 + k), zA = zone(0.4), zB = zone(2.3), both = (m, f) => (x, z, h) => h > 0.7 && slopeAt(x, z) < m && f(x, z, h), small = () => { sc('stick', 80, lit, 0.6); sc('pebble', 85, lit, 0.6, { s: [0.9, 1.5] }); };
+      if (I.id === 'main') {
+        const rocky = (x, z, h) => h > 2.2 && slopeAt(x, z) < 1;
+        sc('palm', 105, (x, z, h) => h > 0.75 && h < 4.6 && slopeAt(x, z) < 0.4 && (h < 1.7 || r() < 0.28), 2.6); sc('tree', 82, (x, z, h) => h > 1.8 && h < 14 && grassAt(x, z) > 0.4 && slopeAt(x, z) < 0.6 && wood(x, z) > 0.1, 3); sc('bamboo', 20, (x, z, h) => h > 1.4 && h < 9 && slopeAt(x, z) < 0.5 && zA(x, z) > 0.9, 1.7, { s: [0.8, 1.2] });
+        sc('coal', 15, rocky, 2.6, { s: [0.8, 1.15], tilt: 0.6 }); sc('copper_ore', 19, (x, z, h) => h > 1.6 && slopeAt(x, z) < 1, 2.6, { s: [0.8, 1.1], tilt: 0.6 }); sc('log', 11, (x, z, h) => h > 1.6 && slopeAt(x, z) < 0.35 && wood(x, z) > -0.2, 2.3, { s: [0.8, 1.15], v: [0, 1], tilt: 1 });
+        sc('rock', 58, (x, z, h) => h > 0.5 && slopeAt(x, z) < 0.8, 2.4, { s: [0.6, 1.5], v: [0, 1], tilt: 0.5 }); sc('berry', 38, (x, z, h) => h > 1.8 && grassAt(x, z) > 0.5, 2); sc('bush', 95, (x, z, h) => h > 1.2 && h < 14 && grassAt(x, z) > 0.4 && wood(x, z) > -0.4, 1.4, { s: [0.8, 1.7] }); sc('mushroom', 16, (x, z, h) => h > 1.8 && wood(x, z) > 0.4 && slopeAt(x, z) < 0.5, 0.8);
+        sc('fiber', 120, (x, z, h) => h > 1.1 && h < 14 && grassAt(x, z) > 0.15, 0.7, { s: [0.9, 1.3] }); sc('stick', 95, (x, z, h) => h > 0.4 && h < 12 && slopeAt(x, z) < 0.5, 0.6); sc('pebble', 95, lit, 0.6, { s: [0.9, 1.4] }); sc('coco', 34, (x, z, h) => h > 0.5 && h < 2.4, 0.6);
+        sc('fern', 260, (x, z, h) => h > 1.5 && h < 15 && grassAt(x, z) > 0.4 && wood(x, z) > 0.1, 0.2, { s: [0.7, 1.4], keep: false }); sc('flowerA', 170, (x, z, h) => h > 1.4 && grassAt(x, z) > 0.6 && wood(x, z) < 0.3, 0.2, { s: [0.8, 1.2], keep: false }); sc('flowerB', 170, (x, z, h) => h > 1.4 && grassAt(x, z) > 0.6 && wood(x + 30, z) < 0.2, 0.2, { s: [0.8, 1.2], keep: false }); reef(130, 170);
+        // un peu de ressources garanties autour du point de depart
+        const [sx, sz] = avoid[0]; let c = 0; for (let i = 0; i < 400 && c < 22; i++) { const a = r() * 6.28, d = 4.5 + r() * 13, x = sx + Math.cos(a) * d, z = sz + Math.sin(a) * d, h = heightAt(x, z); if (h < 0.35 || !free(x, z, 0.6) || hole(x, z, 0.6)) continue; put(x, z, 0.3); this.add(['stick', 'pebble', 'stick', 'pebble', 'coco'][c % 5], x, h, z, r() * 6.28, 1.15, 0, { isl: 'main' }); c++; }
+      } else if (I.id === 'volcano') { // foret calcinee (zA), champ de lave (zB), orgues pres des cotes
+        sc('charred', 131, both(0.75, (x, z) => zA(x, z) > -0.1), 2.6, { s: [0.75, 1.25] }); sc('charred', 20, flat(0.7), 5, { s: [0.7, 1] }); sc('basaltcol', 39, (x, z, h) => h > 0.4 && slopeAt(x, z) < 0.7 && (shore(x, z) < 14 || zB(x, z) > 1), 2.6, { s: [0.8, 1.5] }); sc('lavabomb', 38, both(0.7, zPos(zB)), 2.6, { s: [0.6, 1.3], tilt: 0.5 }); sc('vent', 36, (x, z, h) => h > 1.6 && slopeAt(x, z) < 0.6, 3.5, { s: [0.8, 1.5] });
+        sc('obsidian', 26, (x, z, h) => h > 1.5 && slopeAt(x, z) < 1, 3, { s: [0.85, 1.35], tilt: 0.5 }); sc('sulfur', 34, (x, z, h) => h > 2 && slopeAt(x, z) < 1, 2.6, { s: [0.8, 1.2], tilt: 0.8 }); sc('coal', 36, flat(1), 2.6, { s: [0.8, 1.15], tilt: 0.6 }); sc('ruby', 16, (x, z, h) => h > 4 && slopeAt(x, z) < 1, 3, { s: [0.75, 1], tilt: 0.7 });
+        sc('rock', 122, lit, 2.2, { s: [0.6, 1.8], v: [4, 5], tilt: 0.5 }); sc('bloom', 128, both(0.7, (x, z) => zA(x, z) > -0.6), 0.9, { s: [0.8, 1.3] }); sc('drybush', 152, flat(0.7), 1.2, { s: [0.7, 1.3] }); sc('log', 7, both(0.35, (x, z) => zA(x, z) > 0), 2.4, { v: [0, 1], tilt: 1 }); small(); sc('palm', 33, (x, z, h) => h > 0.7 && h < 2.2 && slopeAt(x, z) < 0.4, 2.6); sc('coco', 16, (x, z, h) => h > 0.5 && h < 2, 0.6); sc('fiber', 82, flat(0.6), 0.7); reef(70, 80);
+      } else if (I.id === 'desert') { // champ de cactus (zA), cheminees de fee (zB), bosquets morts
+        sc('cactus', 100, both(0.6, (x, z) => zA(x, z) > -0.3), 2.2, { s: [0.75, 1.3] }); sc('hoodoo', 30, both(0.5, (x, z) => zB(x, z) > 0.5), 2.4, { s: [0.75, 1.7] }); sc('deadtree', 34, both(0.5, (x, z) => zA(x, z) < 0.2), 2.4, { s: [0.8, 1.25] }); sc('agave', 95, flat(0.6), 1, { s: [0.8, 1.5] }); sc('bones', 9, flat(0.35), 1.4, { s: [0.9, 1.6], tilt: 1 });
+        sc('iron_ore', 24, flat(1), 2.8, { s: [0.8, 1.15], tilt: 0.6 }); sc('gold_ore', 13, (x, z, h) => h > 3 && slopeAt(x, z) < 1, 3, { s: [0.8, 1.1], tilt: 0.6 }); sc('amber', 14, flat(0.8), 3, { s: [0.85, 1.2], tilt: 0.4 }); sc('rock', 95, lit, 2.2, { s: [0.6, 2], v: [2, 3], tilt: 0.4 });
+        sc('drybush', 130, flat(0.7), 1, { s: [0.7, 1.3] }); small(); sc('palm', 40, (x, z, h) => h > 0.7 && h < 2.6 && slopeAt(x, z) < 0.4, 2.6); sc('coco', 14, (x, z, h) => h > 0.5 && h < 2.4, 0.6); sc('fiber', 80, flat(0.6), 0.7); reef(100, 80);
+      } else if (I.id === 'swamp') { // mangrove au ras de l'eau, foret de champignons geants (zA), roselieres
+        sc('mangrove', 125, (x, z, h) => h > -0.7 && h < 3.4 && slopeAt(x, z) < 0.5, 3, { s: [0.8, 1.3], lo: -14 }); sc('bigshroom', 42, both(0.5, (x, z) => zA(x, z) > 0.3), 2.2, { s: [0.7, 1.5] }); sc('log', 20, (x, z, h) => h > 0.2 && slopeAt(x, z) < 0.35, 2.3, { s: [0.8, 1.3], v: [2, 2], tilt: 1 }); sc('pitcher', 48, (x, z, h) => h > 0.3 && slopeAt(x, z) < 0.5, 0.9, { s: [0.9, 1.5] });
+        sc('jade', 15, flat(1), 3, { s: [0.8, 1.15], tilt: 0.5 }); sc('quartz', 18, flat(1), 3, { s: [0.75, 1.15], tilt: 0.6 }); sc('mushroom', 95, (x, z, h) => h > 0.5 && slopeAt(x, z) < 0.6, 0.8, { s: [0.8, 1.5] }); sc('reed', 210, (x, z, h) => h > -0.55 && h < 0.9 && zB(x, z) > -0.9, 0.7, { s: [0.8, 1.3], lo: -16 });
+        sc('lily', 120, (x, z, h) => h > -1.9 && h < -0.2, 1.2, { s: [0.8, 1.5], lo: -20 }); sc('mossbush', 130, flat(0.7), 1.3, { s: [0.7, 1.5] }); sc('fern', 230, (x, z, h) => h > 0.7, 0.2, { s: [0.7, 1.4], keep: false }); sc('rock', 50, lit, 2.2, { s: [0.6, 1.4], v: [8, 8], tilt: 0.4 }); small(); sc('fiber', 50, flat(0.6), 0.7); sc('weed', 120, sea(1, 6), 0.6, { s: [0.8, 1.5], lo: -45, keep: false });
+      } else if (I.id === 'frost') { // sapiniere (zA), bouleaux (zB), champs d'aiguilles de glace en hauteur
+        sc('pine', 125, (x, z, h) => h > 1 && slopeAt(x, z) < 0.7 && zA(x, z) > -0.4, 2.8, { s: [0.75, 1.4] }); sc('birch', 66, both(0.5, (x, z) => zB(x, z) > 0.2), 2.6, { s: [0.8, 1.2] }); sc('icespike', 44, (x, z, h) => h > 2.5 && slopeAt(x, z) < 0.8 && zA(x, z) < 0.3, 2.6, { s: [0.7, 1.4], tilt: 0.5 }); sc('log', 16, flat(0.35), 2.3, { v: [3, 3], tilt: 1 }); sc('drift', 144, flat(0.6), 1.6, { s: [0.7, 2.1], tilt: 1 }); sc('frostberry', 88, flat(0.6), 1.6);
+        sc('silver_ore', 28, flat(1), 2.8, { s: [0.8, 1.15], tilt: 0.6 }); sc('iron_ore', 27, flat(1), 2.8, { s: [0.8, 1.15], tilt: 0.6 }); sc('sapphire', 17, (x, z, h) => h > 3.5 && slopeAt(x, z) < 1, 3, { s: [0.75, 1.05], tilt: 0.7 }); sc('rock', 110, lit, 2.2, { s: [0.6, 1.8], v: [6, 7], tilt: 0.4 }); small(); sc('fiber', 90, flat(0.6), 0.7); reef(20, 110);
+      }
+      // grands rochers en mer
+      const n = I.id === 'main' ? 12 : 5, a0 = r() * TAU; for (let i = 0; i < n; i++) { const a = a0 + (i / n) * TAU + r() * 0.25; let d = I.r * 0.5; const lim = -(10 + (i % 4) * 6); while (d < I.r * 2.2 && shore(I.x + Math.cos(a) * d, I.z + Math.sin(a) * d) > lim) d += 1; const x = I.x + Math.cos(a) * d, z = I.z + Math.sin(a) * d; if (Math.max(Math.abs(x), Math.abs(z)) > EDGE || heightAt(x, z) > -1 || Math.hypot(x - avoid[0][0], z - avoid[0][1]) < 34) continue; this.add('sea', x, -1, z, r() * TAU, 0.5 + r() * 0.7, i % 3, { isl: I.id }); }
+    }
+    if (caves) this.mines(rng((W.seed ^ 0x2545f49) >>> 0));
+    this.fonds(rng((W.seed ^ 0x6d657221) >>> 0), avoid);
+    this.build();
+  }
+  // cases que l'on peut atteindre a pied, en arrivant de la mer ou du point de depart, sans gravir plus raide que SLOPE_MAX
+  reachable(H, start) {
+    const n = WORLD + 1, h = new Float32Array(n * n), ok = new Uint8Array(n * n), Q = new Int32Array(n * n); let a = 0, b = 0; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = H(i - HALF, j - HALF); const D = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]].map(([i, j]) => [i + j * n, Math.hypot(i, j) * SLOPE_MAX]);
+    const put = (k) => { if (!ok[k]) { ok[k] = 1; Q[b++] = k; } }; put(Math.round(start[1] + HALF) * n + Math.round(start[0] + HALF)); for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) { const k = j * n + i; if (h[k] < -0.3) { ok[k] = 1; if (h[k + 1] > -0.3 || h[k - 1] > -0.3 || h[k + n] > -0.3 || h[k - n] > -0.3) Q[b++] = k; } }
+    while (a < b) { const k = Q[a++], i = k % n; if (i < 1 || i >= n - 1 || k < n || k >= n * (n - 1)) continue; for (const [d, m] of D) if (!ok[k + d] && h[k + d] - h[k] <= m) put(k + d); }
+    return (x, z) => { const i = Math.round(x + HALF), j = Math.round(z + HALF); return i >= 0 && j >= 0 && i < n && j < n && !!ok[j * n + i]; };
+  }
+  // fonds marins : par cases de 3 m, selon le paysage ; massifs denses et clairieres
+  fonds(r, avoid) {
+    const { heightAt, shore, nearIsland } = WD, far = avoid.filter((a) => shore(a[0], a[1]) < 0), E = EDGE - 4;
+    for (let z0 = -E; z0 < E; z0 += 3) for (let x0 = -E; x0 < E; x0 += 3) {
+      const a = r(), b = r(), c = r(), k = r(), x = x0 + a * 3, z = z0 + b * 3, d = shore(x, z); if (d > -10) continue; const h = heightAt(x, z); if (h > -2.6) continue; const isl = nearIsland(x, z), sc = scapeAt(x, z, h, d, ILE[isl]), T = FONDS[sc]; if (!T) continue;
+      let w = c / (0.6 + 2.5 * clamp((noise(x * 0.075 + 40, z * 0.075 + 9) - 0.25) * 2)), t = null, e = null; for (e of T) { w -= e[1]; if (w < 0) { t = e[0]; break; } } if (!t || far.some((f) => Math.hypot(f[0] - x, f[1] - z) < f[2])) continue;
+      let s = e[2] + k * (e[3] - e[2]); if (t === 'lamine') { s = Math.min(s, (-h - 0.9) / 7.6); if (s < 0.4) continue; } this.add(t, x, h, z, r() * TAU, s, Math.floor(r() * this.models[t].length), { isl, tilt: t === 'lamine' ? 0 : 0.6 }); }
+  }
+  // gisements sur les parois : plus rares et precieux vers le fond
+  mines(r) {
+    const by = new Map(), { caveSDF } = this.cv, isl = Object.fromEntries((this.wd.W.caves || []).map((c) => [c.id, c.island])); for (const s of this.cv.caveSpots()) { if (!by.has(s.cave)) by.set(s.cave, []); by.get(s.cave).push(s); }
+    for (const [id, S] of by) { const T = MINES[isl[id]] || MINES.main, used = [], near = (s, d) => used.some((u) => Math.hypot(u.x - s.x, u.y - s.y, u.z - s.z) < d + u.d); for (let i = S.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [S[i], S[j]] = [S[j], S[i]]; } const e0 = this.wd.W.caves.find((c) => c.id === id)?.entrance;
+      const max = Math.min(95, 14 + S.length * 0.4); let ores = 0, shr = 0;
+      for (const s of S) { if (e0 && Math.hypot(s.x - e0.x, s.y - e0.y, s.z - e0.z) < 4.5) continue; const room = -caveSDF(s.x + s.nx * 1.5, s.y + s.ny * 1.5, s.z + s.nz * 1.5), floor = s.kind === 'floor'; // place libre devant la paroi
+        if (s.kind !== 'ceil' && shr < max * 0.32 && r() < 0.2 && !near(s, 1)) { shr++; used.push({ ...s, d: 0.4 }); this.add('glowshroom', s.x, s.y, s.z, r() * TAU, 0.8 + r() * 0.7, Math.floor(r() * 2), { cave: id, n: floor ? [s.nx * 0.3, 1, s.nz * 0.3] : [s.nx, s.ny + 0.9, s.nz], isl: isl[id] }); continue; }
+        if (ores >= max || room < 0.7 || near(s, 1.1)) continue; const L = T.filter(([o, , a, b]) => s.depth >= a && s.depth <= b && (s.kind !== 'ceil' || ['quartz', 'sapphire', 'ruby', 'amber'].includes(o))); if (!L.length || (s.kind === 'ceil' && r() < 0.6)) continue; let w = r() * L.reduce((q, o) => q + o[1], 0), o = L[0]; for (const q of L) { w -= q[1]; if (w <= 0) { o = q; break; } }
+        ores++; used.push({ ...s, d: 0.75 }); const k = Math.min(1, 0.45 + room * 0.26) * (0.75 + r() * 0.35); this.add(o[0], s.x, s.y, s.z, r() * TAU, k, Math.floor(r() * 2), { cave: id, n: floor ? [s.nx * 0.6, 1, s.nz * 0.6] : [s.nx, s.ny, s.nz], isl: isl[id] }); } }
+  }
+  add(t, x, y, z, rot, s, v, o = {}) {
+    if (HAUT.has(t) && !o.cave) for (const [a, b, r] of this.clair) if ((x - a) ** 2 + (z - b) ** 2 < r * r) return; // on voit les lieux de loin
+    const d = RES[t], e = new Ent(this, { t, x, y, z, rot, s, v, hp: d?.hp || 0, alive: true, id: this.list.length, cave: o.cave || null, isl: o.isl || null }), q = (e.q = new THREE.Quaternion().setFromAxisAngle(UP, rot)); let n = o.n;
+    if (!n && o.tilt) { const H = this.wd.heightAt; n = [(H(x - 0.7, z) - H(x + 0.7, z)) * 0.71 * o.tilt, 1, (H(x, z - 0.7) - H(x, z + 0.7)) * 0.71 * o.tilt]; } if (n) { const v3 = new THREE.Vector3(...n).normalize(); q.premultiply(new THREE.Quaternion().setFromUnitVectors(UP, v3)); if (o.cave) e.n = v3; }
+    if (t === 'lily') e.y = 0; this.list.push(e); if (d || t === 'sea') { const k = cell(Math.floor(x / CELL), Math.floor(z / CELL)); if (!this.grid.has(k)) this.grid.set(k, []); this.grid.get(k).push(e); } return e;
+  }
+  build() {
+    const by = new Map(), col = new THREE.Color(), models = this.models, isl = Object.fromEntries(this.wd.W.islands.map((i) => [i.id, i]));
+    for (const e of this.list) { const c = klass(e.t), I = isl[e.isl], k = e.cave ? `${e.t}|${e.v}|c${e.cave}` : `${e.t}|${e.v}|${e.isl}|${Math.floor((e.x - I.x) / c[0])},${Math.floor((e.z - I.z) / c[0])}`; if (!by.has(k)) by.set(k, []); by.get(k).push(e); }
+    for (const es of by.values()) { const { t, v, cave } = es[0], c = klass(t), n = es.length; let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const e of es) { x0 = Math.min(x0, e.x); x1 = Math.max(x1, e.x); z0 = Math.min(z0, e.z); z1 = Math.max(z1, e.z); }
+      const P = { es, x: (x0 + x1) / 2, z: (z0 + z1) / 2, r: Math.hypot(x1 - x0, z1 - z0) / 2, far: cave ? 75 : c[1], hi: c[4], cave, on: false, big: !cave && !c[3], lay: 0, M: new Float32Array(n * 16), C: new Float32Array(n * 3) }; const cards = ['tree', 'bush', 'mangrove', 'mossbush', 'drybush', 'berry', 'frostberry', 'bamboo'].includes(t);
+      const make = (L, sh) => { const mx = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16), cx = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3); return { n: 0, mx, cx, ms: L.map(({ mat, geo, depth }) => { const m = new THREE.InstancedMesh(geo, cave ? caveMat(mat) : mat, 0); m.instanceMatrix = mx; m.instanceColor = cx; m.boundingSphere = new THREE.Sphere(); m.castShadow = sh; if (depth) m.customDepthMaterial = depth; m.receiveShadow = true; m.matrixAutoUpdate = false; m.visible = false; if (c[3] && !cave) m.layers.set(1); this.root.add(m); return m; }) }; };
+      const full = baked(models[t][v]); const sh = !cave && !!c[2]; P.L = [make(full, sh)]; if (c[5] || cards || sh) P.L.push(make(c[5] || cards ? lighten(models[t][v], c[5]) : full, false));
+      P.ms = P.L.flatMap((q) => q.ms);
+      es.forEach((e, i) => { e.i = i; e.p = P; e.lod = -1; e.j = 0; const q = 0.86 + ((e.id * 0.618) % 1) * 0.24; col.setRGB(q, q * (0.98 + ((e.id * 0.31) % 1) * 0.04), q).toArray(P.C, i * 3); this.sync(e); }); this.pools.set(P, P); }
+    this.halos(); this.air();
+  }
+  sync(e, tilt = 0, jolt = 0) { const o = Flora.o; o.position.set(e.x, e.y - 0.04, e.z); if (e.n) o.position.addScaledVector(e.n, -0.06); o.quaternion.copy(e.q); if (tilt || jolt) { const l = Math.hypot(e.sdx, e.sdz) || 1, x = e.sdx / l, z = e.sdz / l; o.quaternion.premultiply(Q1.setFromAxisAngle(V1.set(z, 0, -x), tilt)); o.position.x += x * jolt; o.position.z += z * jolt; } o.scale.setScalar(e.alive ? e.s : 0); o.updateMatrix(); const P = e.p; o.matrix.toArray(P.M, e.i * 16); if (e.lod >= 0) { const L = P.L[e.lod]; L.mx.array.set(o.matrix.elements, e.j * 16); L.mx.needsUpdate = true; } }
+  // lueurs des cristaux et champignons
+  halos() {
+    const by = new Map(); for (const e of this.list) { const g = this.models[e.t][e.v].glows; if (!g) continue; const k = e.cave ? 'c' + e.cave : e.isl; if (!by.has(k)) by.set(k, []); for (const q of g) by.get(k).push([e, q]); }
+    for (const [k, L] of by) { const n = L.length, p = new Float32Array(n * 3), c = new Float32Array(n * 3), s = new Float32Array(n), C = new THREE.Color(), v = new THREE.Vector3(); L.forEach(([e, q], i) => { v.set(q[0], q[1], q[2]).multiplyScalar(e.s).applyQuaternion(e.q); p[i * 3] = e.x + v.x; p[i * 3 + 1] = e.y + v.y; p[i * 3 + 2] = e.z + v.z; C.set(q[3]).toArray(c, i * 3); s[i] = q[4] * e.s; e.h = { i, s: s[i] }; });
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aC', new THREE.BufferAttribute(c, 3)); g.setAttribute('aS', new THREE.BufferAttribute(s, 1)); g.computeBoundingSphere(); g.boundingSphere.radius += 3; const cave = L[0][0].cave; const m = this.points(g, HALO, { uK: { value: cave ? 0.5 : 0.2 } }, 60); for (const [e] of L) e.h.a = g.attributes.aS; m.cave = cave; } }
+  points(g, sh, un, far) { const m = new THREE.Points(g, new THREE.ShaderMaterial({ ...sh, uniforms: { uTime: WD.U.uTime, uH: { value: 360 }, ...un }, transparent: true, depthWrite: false })); m.layers.set(1); m.renderOrder = 3; m.onBeforeRender = (r) => { const t = r.getRenderTarget(); m.material.uniforms.uH.value = t ? t.height : r.getDrawingBufferSize(V2).y; }; this.root.add(m); const F = { m, far, c: g.boundingSphere.center, r: g.boundingSphere.radius, un: m.material.uniforms }; this.fx.push(F); return F; }
+  // lucioles, fumerolles
+  air() {
+    const r = rng(7), sw = this.wd.W.islands.find((i) => i.id === 'swamp'), vents = this.list.filter((e) => e.t === 'vent');
+    if (sw) { const p = [], a = []; for (let i = 0; i < 2400 && p.length < 260 * 3; i++) { const x = sw.x + (r() * 2 - 1) * sw.r, z = sw.z + (r() * 2 - 1) * sw.r, h = this.wd.heightAt(x, z); if (h < -1.2 || h > 5 || this.wd.shore(x, z) < -8) continue; p.push(x, Math.max(h, 0) + 0.5 + r() * 1.8, z); a.push(r(), r()); } if (p.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(a, 2)); g.computeBoundingSphere(); this.points(g, FIRE, { uK: { value: 0.5 } }, 90).fire = true; } }
+    if (vents.length) { const p = [], a = []; for (const e of vents) for (let i = 0; i < 9; i++) { p.push(e.x, e.y + 0.2, e.z); a.push(i / 9 + r() * 0.05, r()); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('aR', new THREE.Float32BufferAttribute(a, 2)); g.computeBoundingSphere(); g.boundingSphere.radius += 6; this.points(g, SMOKE, { uC: { value: new THREE.Color(0.8, 0.78, 0.76) } }, 160).smoke = true; }
+    // feuilles arrachees
+    const n = 150, m = (this.bits = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 0.6), new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), n)); m.frustumCulled = false; m.layers.set(1); this.bit = Array.from({ length: n }, () => ({ l: 0 })); this.bi = 0; for (let i = 0; i < n; i++) { m.setMatrixAt(i, ZERO); m.setColorAt(i, new THREE.Color(1, 1, 1)); } this.root.add(m);
+  }
+  leaf(x, y, z, vx, vy, vz, c, s = 0.13) { const i = this.bi++ % this.bit.length, b = this.bit[i]; b.x = x; b.y = y; b.z = z; b.vx = vx; b.vy = vy; b.vz = vz; b.l = 3 + Math.random() * 2; b.s = s * (0.7 + Math.random() * 0.7); b.p = Math.random() * 6; b.g = -1e3; this.bits.setColorAt(i, CO.set(c).multiplyScalar(0.75 + Math.random() * 0.5)); this.bits.instanceColor.needsUpdate = true; }
+  rustle(e) { const T = TRUNK[e.t]; if (!T || !this.bits) return; for (let i = 0; i < 3; i++) this.leaf(e.x + rn(T.R), e.y + (T.H[e.v] || 5) * e.s * 0.9, e.z + rn(T.R), rn(0.5), 0, rn(0.5), T.leaf); }
+  *near(x, z, d) { for (let i = Math.floor((x - d) / CELL); i <= Math.floor((x + d) / CELL); i++) for (let j = Math.floor((z - d) / CELL); j <= Math.floor((z + d) / CELL); j++) { const c = this.grid.get(cell(i, j)); if (c) for (const e of c) if (e.alive) yield e; } }
+  // troncs et rochers autour d'un objet qui roule : a donner a Drops ({ obstacles })
+  solids(x, y, z) { const L = []; for (const e of this.near(x, z, 2.2)) { const R = RES[e.t]; if (R?.solid && !e.n && e.y < y + 1.5) L.push({ x: e.x, y: e.y, z: e.z, r: R.r * e.s, h: R.ph * e.s }); } return L; }
+  pickRay(o, d, max) {
+    let best = null, bt = max; const m = max + 1; for (let i = Math.floor((o.x - m) / CELL); i <= Math.floor((o.x + m) / CELL); i++) for (let j = Math.floor((o.z - m) / CELL); j <= Math.floor((o.z + m) / CELL); j++) { const c = this.grid.get(cell(i, j)); if (!c) continue; for (const e of c) { if (!e.alive) continue; const R = RES[e.t]; if (!R) continue; const pr = R.pr * e.s;
+      if (e.n) { const k = R.ph * 0.4 * e.s, x = e.x + e.n.x * k - o.x, y = e.y + e.n.y * k - o.y, z = e.z + e.n.z * k - o.z, t = x * d.x + y * d.y + z * d.z, q = pr * pr - (x * x + y * y + z * z - t * t); if (q < 0) continue; const s = Math.max(0, t - Math.sqrt(q)); if (t + pr > 0 && s < bt) { bt = s; best = e; } continue; }
+      const top = e.y + R.ph * e.s, ox = o.x - e.x, oz = o.z - e.z, a = d.x * d.x + d.z * d.z, b = ox * d.x + oz * d.z, c2 = ox * ox + oz * oz - pr * pr; let t0 = 0, t1 = max; if (a > 1e-6) { const D = b * b - a * c2; if (D < 0) continue; const q = Math.sqrt(D); t0 = (-b - q) / a; t1 = (-b + q) / a; } else if (c2 > 0) continue;
+      let y0 = (e.y - 0.1 - o.y) / (d.y || 1e-6), y1 = (top - o.y) / (d.y || 1e-6); if (y0 > y1) [y0, y1] = [y1, y0]; const s = Math.max(t0, y0, 0), f = Math.min(t1, y1); if (s <= f && s < bt) { bt = s; best = e; } } }
+    return best && { e: best, t: bt };
+  }
+  // coup porte : renvoie vrai si l'element cede
+  hit(e, dmg, dir) { e.sdx = dir?.x ?? 0; e.sdz = dir?.z ?? 1; e.hp -= dmg; e.shake = 1; return e.hp <= 0; }
+  kill(e, dir) {
+    if (!e.alive) return; e.alive = false; e._k = 0; this.shaking.delete(e); e.back = RES[e.t].back; this.dead.push(e); this.sync(e); if (e.h) { e.h.a.array[e.h.i] = 0; e.h.a.needsUpdate = true; } if (!dir) return;
+    const R = RES[e.t]; if (R.fall) this.fell(e, dir); else if (!R.pick && this.onBreak) { const c = { x: e.x + (e.n ? e.n.x * 0.5 : 0), y: e.y + (e.n ? e.n.y * 0.5 : 0.5 * e.s), z: e.z + (e.n ? e.n.z * 0.5 : 0) }; this.onBreak(e, this.shards(e, R, dir, c), c); }
+  }
+  shards(e, R, dir, c) { const L = []; for (const [id, n] of Object.entries(R.drop)) for (let i = 0; i < n; i++) { const a = L.length * 2.39996 + Math.random() * 0.6, k = (0.3 + Math.random() * 0.25) * e.s, x = Math.cos(a), z = Math.sin(a), n3 = e.n, w = n3 && n3.y < 0.7 ? 1.5 : 0, sp = 0.7 + Math.random() * 1; let vx = x * sp - dir.x * 0.5, vz = z * sp - dir.z * 0.5, d = 0; if (w) { d = vx * n3.x + vz * n3.z; if (d < 0) { vx -= d * n3.x * 1.6; vz -= d * n3.z * 1.6; } vx += n3.x * w; vz += n3.z * w; } L.push({ id, n: 1, x: c.x + x * k, y: c.y + (Math.random() * 0.4 - 0.1) * e.s, z: c.z + z * k, vx, vy: n3 && n3.y < -0.3 ? 0 : 1.6 + Math.random() * 1.5, vz, w: [rn(9), rn(9), rn(9)] }); } return L; }
+  // ---- chute : pendule autour de la souche
+  fell(e, dir) {
+    const T = TRUNK[e.t], geo = (Flora.cut[e.t + e.v] ??= baked(this.models[e.t][e.v]).map(({ mat, geo: g, depth }) => { const c = g.clone(), p = c.attributes.position; for (let i = 0; i < p.count; i++) if (p.getY(i) < T.y) p.setY(i, T.y); c.translate(0, -T.y, 0); return { mat, geo: c, depth }; }));
+    const g = new THREE.Group(); for (const q of geo) { const m = new THREE.Mesh(q.geo, q.mat); if (q.depth) m.customDepthMaterial = q.depth; m.castShadow = m.receiveShadow = true; m.frustumCulled = false; g.add(m); } const l = Math.hypot(dir.x, dir.z) || 1, dx = dir.x / l, dz = dir.z / l; g.scale.setScalar(e.s); this.root.add(g);
+    const f = { e, g, T, dx, dz, H: (T.H[e.v] - T.y) * e.s, th: 0.035, om: 0.16, x: e.x + dx * T.r * 0.7 * e.s, y: e.y + T.y * e.s, z: e.z + dz * T.r * 0.7 * e.s, vy: 0, t: 0, hit: 0, on: false }; this.falling.push(f); this.pose(f);
+    const st = this.models.stumps[e.t]; if (st && e.t !== 'mangrove') { const s = new THREE.Group(); for (const q of baked(st)) { const m = new THREE.Mesh(q.geo, q.mat); if (q.depth) m.customDepthMaterial = q.depth; m.castShadow = m.receiveShadow = true; s.add(m); } s.position.set(e.x, e.y, e.z); s.rotation.y = e.rot; s.scale.setScalar(e.s); this.root.add(s); this.stumps.push({ s, e, l: 260 }); if (this.stumps.length > 24) this.unstump(0); }
+  }
+  pose(f) { f.g.position.set(f.x, f.y, f.z); f.g.quaternion.setFromAxisAngle(V1.set(f.dz, 0, -f.dx), f.th).multiply(Q1.setFromAxisAngle(UP, f.e.rot)); }
+  tip(f, s, o) { const a = Math.sin(f.th) * s; o.x = f.x + f.dx * a; o.y = f.y + Math.cos(f.th) * s; o.z = f.z + f.dz * a; return o; }
+  swing(f, h) { // un pas de 1/120
+    const { T, H, e } = f, D = this.wd.heightAt, s0 = Math.sin(f.th); let k = (G * 1.45) / H; if (f.th < 0.22 && !f.on) k *= 0.55 + f.th * 2; f.om += k * s0 * h; f.om -= Math.sign(f.om) * f.om * f.om * 0.05 * T.R * h; let soft = 0;
+    const R = T.R * e.s, tp = this.tip(f, H, P0), pc = Math.max(D(tp.x, tp.z), tp.y > -2 ? -0.4 : -9) + R * 0.72 - tp.y; if (pc > 0 && f.th > 0.6) { soft = pc; f.om -= (pc * T.k + Math.max(0, f.om) * 3.2) * h; if (!f.on) this.touch(f, tp, f.om * H * 0.8); }
+    f.th += f.om * h; if (f.th > 2.5) { f.th = 2.5; f.om = 0; if (!f.on) this.touch(f, tp, 4); }
+    if (f.on) { const g = Math.max(D(f.x, f.z), e.y - 1) + T.r * 0.8 * e.s; if (f.y > g) { f.vy -= G * h; f.y = Math.max(g, f.y + f.vy * h); if (f.y === g) f.vy *= -0.15; } } // la base glisse de la souche
+    let fix = 0; for (let i = 1; i <= 6; i++) { const s = (H * i) / 6, q = this.tip(f, s, P0), r = T.r * e.s * (1 - 0.4 * (i / 6)), pen = D(q.x, q.z) + r - q.y; if (pen > 0) fix = Math.max(fix, pen / (s * Math.max(0.35, Math.sin(f.th)))); }
+    if (fix > 0 && f.th > 0.3) { f.th -= Math.min(fix, 0.05); if (f.om > 0) { if (!f.on) this.touch(f, this.tip(f, H * 0.6, P0), f.om * H * 0.7); f.om = f.om > 0.5 ? -f.om * 0.2 : 0; } }
+    if (f.on) f.om *= 1 - 1.2 * h; f.soft = soft;
+  }
+  touch(f, p, v) { f.on = true; f.hit = f.t; const { e, T } = f, c = this.tip(f, f.H * 0.6, { x: 0, y: 0, z: 0 }); f.c = c; for (let i = 0; i < 26; i++) { const q = this.tip(f, f.H * (0.55 + Math.random() * 0.5), P1); this.leaf(q.x + rn(T.R), q.y + Math.random() * 0.5, q.z + rn(T.R), rn(2.4), 1 + Math.random() * 2.4, rn(2.4), T.leaf); } if (this.onImpact) this.onImpact(e, v, c); }
+  // le tronc couche se debite en rondins alignes
+  buck(f) {
+    const { e, T, H } = f, L = [], ux = f.dx * Math.sin(f.th), uy = Math.cos(f.th), uz = f.dz * Math.sin(f.th), drop = RES[e.t].drop, nw = drop.wood || 0, sx = -f.dz, sz = f.dx, qb = new THREE.Quaternion().setFromUnitVectors(V1.set(1, 0, 0), V3.set(ux, uy, uz).normalize());
+    const D = this.wd.heightAt, over = (x, y, z, r) => Math.max(y, D(x, z) + r); for (let i = 0; i < nw; i++) { const s = nw > 1 ? 0.4 + (i / (nw - 1)) * (H * 0.9 - 0.4) : H / 2, x = f.x + ux * s, z = f.z + uz * s, k = (i % 2 ? 1 : -1) * (0.15 + Math.random() * 0.55), q = qb.clone().multiply(Q1.setFromAxisAngle(V1.set(1, 0, 0), Math.random() * 6)); L.push({ id: 'wood', n: 1, x: x + sx * k * 0.12, y: over(x, f.y + uy * s, z, 0.13), z: z + sz * k * 0.12, vx: sx * k, vy: 0.5 + Math.random() * 0.7, vz: sz * k, q: [q.x, q.y, q.z, q.w], w: [-ux * k * 6 + rn(0.7), rn(0.7), -uz * k * 6 + rn(0.7)] }); }
+    for (const [id, n] of Object.entries(drop)) if (id !== 'wood') for (let i = 0; i < n; i++) { const a = i * 2.4 + Math.random(), s = id === 'resin' || id === 'coal' ? H * (0.3 + 0.4 * Math.random()) : H, k = Math.min(1.1, T.R) * (0.35 + Math.random() * 0.5), x = f.x + ux * s + Math.cos(a) * k, z = f.z + uz * s + Math.sin(a) * k; L.push({ id, n: 1, x, y: over(x, f.y + uy * s + 0.25, z, 0.25), z, vx: Math.cos(a) * 1.1, vy: 1 + Math.random() * 1.2, vz: Math.sin(a) * 1.1, w: [rn(5), rn(5), rn(5)] }); }
+    for (let i = 0; i < 16; i++) { const s = H * (0.6 + Math.random() * 0.5); this.leaf(f.x + ux * s + rn(T.R), f.y + uy * s + Math.random() * 0.6, f.z + uz * s + rn(T.R), rn(1.4), 0.6 + Math.random() * 1.6, rn(1.4), T.leaf, 0.16); }
+    this.root.remove(f.g); if (this.onLand) this.onLand(e, L, f.c);
+  }
+  unstump(i) { const q = this.stumps[i]; this.root.remove(q.s); this.stumps.splice(i, 1); }
+  revive(e) { e.alive = true; e.hp = RES[e.t].hp || 0; this.sync(e); if (e.h) { e.h.a.array[e.h.i] = e.h.s; e.h.a.needsUpdate = true; } const i = this.stumps.findIndex((q) => q.e === e); if (i >= 0) this.unstump(i); const j = this.falling.findIndex((q) => q.e === e); if (j >= 0) { this.root.remove(this.falling[j].g); this.falling.splice(j, 1); } }
+  update(dt, px, pz, blocked, onLand) {
+    if (onLand) this.onLand = onLand; if ((this.vt -= dt) <= 0) { this.vt = 0.2; this.cull(px, pz); }
+    for (const e of this.shaking) { e._k = Math.max(0, e._k - dt * 2.6); const k = e._k, big = RES[e.t]?.fall; if (!e.alive) { this.shaking.delete(e); continue; } this.sync(e, Math.sin((1 - k) * (big ? 24 : 40)) * k * k * (big ? 0.034 : 0.05), big ? 0 : Math.sin((1 - k) * 44) * k * k * 0.035); if (!k) this.shaking.delete(e); }
+    for (let i = this.dead.length - 1; i >= 0; i--) { const e = this.dead[i]; e.back -= dt; if (e.back <= 0 && Math.hypot(e.x - px, e.z - pz) > 18 && !blocked?.(e.x, e.z)) { this.dead.splice(i, 1); this.revive(e); } }
+    for (let i = this.falling.length - 1; i >= 0; i--) { const f = this.falling[i]; f.t += dt; const n = Math.max(1, Math.round(dt * 120)); for (let k = 0; k < n; k++) this.swing(f, dt / n); this.pose(f); if ((f.on && f.t - f.hit > (this.onImpact ? 0.75 : 0.2)) || f.t > 9) { if (!f.on) this.touch(f, this.tip(f, f.H, P0), 2); this.falling.splice(i, 1); this.buck(f); } }
+    for (let i = this.stumps.length - 1; i >= 0; i--) { const q = this.stumps[i]; q.l -= dt; if (q.l < 3) q.s.position.y = q.e.y - (3 - q.l) * 0.15; if (q.l <= 0) this.unstump(i); }
+    if (this.bits) this.flutter(dt);
+  }
+  flutter(dt) { let any = false; for (let i = 0; i < this.bit.length; i++) { const b = this.bit[i]; if (b.l <= 0) continue; any = true; b.l -= dt; const o = Flora.o; if (b.y > b.g + 0.02 || b.g < -99) { b.g = this.wd.heightAt(b.x, b.z) + 0.02; b.vy = Math.max(-1.1, b.vy - 5 * dt); const k = Math.exp(-2.2 * dt), t = b.l * 4 + b.p; b.vx = b.vx * k + Math.sin(t) * 1.6 * dt; b.vz = b.vz * k + Math.cos(t * 0.8) * 1.6 * dt; b.x += b.vx * dt; b.y = Math.max(b.g, b.y + b.vy * dt); b.z += b.vz * dt; o.rotation.set(-1.57 + Math.sin(t) * 0.9, 0, t * 0.6); } else o.rotation.set(-1.57, 0, b.p); o.position.set(b.x, b.y, b.z); o.scale.setScalar(b.l > 0 ? b.s * Math.min(1, b.l * 2) : 0); o.updateMatrix(); this.bits.setMatrixAt(i, o.matrix); } if (any) this.bits.instanceMatrix.needsUpdate = true; this.bits.visible = any; }
+  // secteurs hors de portee caches, lueurs selon la nuit
+  cull(px, pz) { // les arbres lointains (couche 1) ne se refletent pas dans l'eau
+    // sous terre : la surface disparait (sauf pres de la sortie) ; dehors, seules les grottes dont la porte est proche existent
+    const inn = this.cv ? WD.U.uCave.value : 0, door = {}; let dm = 1e9; for (const c of (this.cv && this.wd.W.caves) || []) dm = Math.min(dm, (door[c.id] = Math.hypot(c.entrance.x - px, c.entrance.z - pz))); const deep = inn > 0.97 && dm > 27, fog = (this.scene.fog?.far ?? 1e9) + 6; // rien a dessiner au-dela de la brume
+    for (const P of this.pools.values()) { const lim = Math.min(P.far, fog), on = Math.hypot(P.x - px, P.z - pz) - P.r < lim && (P.cave ? inn > 0.02 || door[P.cave] < 42 : !deep); if (on) this.sort(P, px, pz, lim); if (on && P.big) { const w = Math.hypot(P.x - px, P.z - pz) - P.r < 110 ? 0 : 1; if (w !== P.lay) { P.lay = w; for (const m of P.ms) m.layers.set(w); } } if (on !== P.on) { P.on = on; for (const L of P.L) for (const m of L.ms) m.visible = on && L.n > 0; } }
+    for (const F of this.fx) { F.m.visible = Math.hypot(F.c.x - px, F.c.z - pz) - F.r < F.far && (F.cave ? inn > 0.02 || door[F.cave] < 42 : !deep); if (F.un.uK) F.un.uK.value = F.cave ? 0.5 : F.fire ? 0.12 + this.night * 0.9 : 0.06 + this.night * 0.5; if (F.smoke) F.un.uC.value.setScalar(0.85 - this.night * 0.62); }
+  }
+  // repartit les instances d'un lot : modele detaille de pres, leger plus loin, rien au-dela de lim
+  sort(P, px, pz, lim) {
+    const two = P.L.length > 1, l2 = lim * lim, h1 = P.hi * P.hi, h2 = (P.hi + 3) ** 2; let ch = !P.on; for (const e of P.es) { const dx = e.x - px, dz = e.z - pz, d = dx * dx + dz * dz, l = d > l2 ? -1 : !two || d < (e.lod === 0 ? h2 : h1) ? 0 : 1; if (l !== e.lod) { e.lod = l; ch = true; } } if (!ch) return;
+    for (const L of P.L) { L.n = 0; L.x0 = L.y0 = L.z0 = 1e9; L.x1 = L.y1 = L.z1 = -1e9; } for (const e of P.es) { if (e.lod < 0) continue; const L = P.L[e.lod], j = (e.j = L.n++); for (let k = 0, a = e.i * 16, b = j * 16; k < 16; k++) L.mx.array[b + k] = P.M[a + k]; for (let k = 0; k < 3; k++) L.cx.array[j * 3 + k] = P.C[e.i * 3 + k]; if (e.x < L.x0) L.x0 = e.x; if (e.x > L.x1) L.x1 = e.x; if (e.y < L.y0) L.y0 = e.y; if (e.y > L.y1) L.y1 = e.y; if (e.z < L.z0) L.z0 = e.z; if (e.z > L.z1) L.z1 = e.z; }
+    for (const L of P.L) { L.mx.needsUpdate = L.cx.needsUpdate = true; for (const m of L.ms) { m.count = L.n; m.visible = L.n > 0; if (L.n) { m.geometry.boundingSphere || m.geometry.computeBoundingSphere(); const g = m.geometry.boundingSphere; m.boundingSphere.center.set((L.x0 + L.x1) / 2, (L.y0 + L.y1) / 2, (L.z0 + L.z1) / 2); m.boundingSphere.radius = Math.hypot(L.x1 - L.x0, L.y1 - L.y0, L.z1 - L.z0) / 2 + (g.radius + g.center.length()) * 1.9 + 0.5; } } }
+  }
+  dispose() {
+    this.scene.remove(this.root); for (const P of this.pools.values()) for (const m of P.ms) m.dispose(); for (const F of this.fx) { F.m.geometry.dispose(); F.m.material.dispose(); } if (this.bits) { this.bits.dispose(); this.bits.geometry.dispose(); this.bits.material.dispose(); }
+    this.root.clear(); this.pools.clear(); this.grid.clear(); this.shaking.clear(); this.list.length = this.dead.length = this.falling.length = this.stumps.length = this.fx.length = 0; this.bits = null;
+  }
+}
+Flora.o = new THREE.Object3D(); Flora.cut = {};
+const Q1 = new THREE.Quaternion(), V1 = new THREE.Vector3(), V3 = new THREE.Vector3(), V2 = new THREE.Vector2(), CO = new THREE.Color(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), P0 = { x: 0, y: 0, z: 0 }, P1 = { x: 0, y: 0, z: 0 }, rn = (a) => (Math.random() * 2 - 1) * a;
+const SIZE = 'uniform float uTime, uH; float px(float s, float w){ return clamp(s * projectionMatrix[1][1] * uH * .5 / w, 1., 220.); }\n';
+const HALO = { blending: THREE.AdditiveBlending, vertexShader: SIZE + `attribute vec3 aC; attribute float aS; uniform float uK; varying vec3 vC; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); float d = -p.z; p.xyz *= 1. - min(.6 / max(d, 1.), .4); gl_Position = projectionMatrix * p; gl_PointSize = aS > 0. ? px(aS, -p.z) : 0.; if (aS <= 0.) gl_Position = vec4(2., 2., 2., 1.); vC = aC * uK * (.88 + .12 * sin(uTime * 1.3 + position.x * 3.)) * smoothstep(60., 30., d) * smoothstep(.5, 2.2, d); }`, fragmentShader: 'varying vec3 vC; void main(){ float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard; float a = 1. - d; gl_FragColor = vec4(vC * a * a, 1.);\n#include <colorspace_fragment>\n}' };
+const FIRE = { blending: THREE.AdditiveBlending, vertexShader: SIZE + `attribute vec2 aR; uniform float uK; varying float vA; void main(){ float t = uTime * (.3 + aR.x * .4) + aR.y * 40.; vec3 q = position + vec3(sin(t) * 1.4 + sin(t * 2.3) * .4, sin(t * 1.7) * .5, cos(t * .9) * 1.4); vec4 p = modelViewMatrix * vec4(q, 1.); gl_Position = projectionMatrix * p; gl_PointSize = max(2., px(.16, -p.z)); vA = uK * smoothstep(.1, .8, sin(uTime * (1.2 + aR.x * 2.) + aR.y * 30.) * .5 + .5) * smoothstep(90., 40., -p.z); }`, fragmentShader: 'varying float vA; void main(){ float d = length(gl_PointCoord - .5) * 2.; if (d > 1.) discard; gl_FragColor = vec4(mix(vec3(.45, .95, .12), vec3(1., 1., .6), step(d, .5)) * vA, 1.);\n#include <colorspace_fragment>\n}' };
+const SMOKE = { vertexShader: SIZE + `attribute vec2 aR; varying float vA; varying float vR; void main(){ float t = fract(uTime * .13 + aR.x); vec3 q = position + vec3(sin(t * 5. + aR.y * 6.) * .35 * t + t * t * 1.3, t * 4.6, cos(t * 4. + aR.y * 9.) * .35 * t); vec4 p = modelViewMatrix * vec4(q, 1.); gl_Position = projectionMatrix * p; gl_PointSize = px(.45 + t * 1.9, -p.z); vA = smoothstep(0., .1, t) * (1. - t) * .5 * smoothstep(160., 90., -p.z); vR = aR.y; }`, fragmentShader: 'uniform vec3 uC; varying float vA; varying float vR; void main(){ vec2 q = floor(gl_PointCoord * 9.) / 9. - .44; float d = length(q) * 2. + sin(q.x * 9. + vR * 20.) * .12 + cos(q.y * 8. + vR * 9.) * .12; if (d > .95) discard; gl_FragColor = vec4(uC * (1.05 - q.y * .35), vA * (d > .65 ? .55 : 1.));\n#include <colorspace_fragment>\n}' };

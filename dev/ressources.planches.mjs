@@ -1,0 +1,10 @@
+export default async ({ page, shot, log }) => { await page.waitForFunction(() => window.ready, null, { timeout: 30000 });
+  await page.evaluate(() => { const m = R.floraModels2(); R.sheet(R.MINERALS.map((k) => m[k][0]), 6, 3, { up: 0.55 }); }); await shot('res_gisements');
+  await page.evaluate(() => { const m = R.floraModels2(); R.sheet(R.MINERALS.map((k) => m[k][1]), 6, 3, { dark: true, up: 0.55 }); }); await shot('res_gisements_nuit');
+  await page.evaluate(() => { const m = R.floraModels2(); R.sheet([...m.cactus, ...m.charred, ...m.pine.slice(0, 2), ...m.mangrove], 9, 5, { up: 0.12, cy: 3 }); }); await shot('res_arbres');
+  await page.evaluate(() => { const m = R.floraModels2(); R.sheet([m.frostberry, m.drybush, m.mossbush, m.mushroom, m.glowshroom, m.reed, m.drift, m.vent, m.lily, m.coral, m.weed].flat(), 7, 2.6, { up: 0.5 }); }); await shot('res_plantes');
+  await page.evaluate(() => { const m = R.floraModels2(); R.sheet([...m.rockV, ...Object.values(m.stumps)], 6, 2.8, { up: 0.5 }); }); await shot('res_roches');
+  await page.evaluate(() => R.items([...R.ITEM_IDS], 9)); await shot('res_objets');
+  await page.evaluate(() => R.sheet([R.canoeModel(), R.paddleModel()], 2, 4, { up: 0.55, cy: 0.3, y0: 0 })); await shot('res_pirogue');
+  await page.evaluate(() => R.sheet(['wood', 'stone', 'leaf', 'plank', 'coconut', 'fiber', 'gold', 'ruby', 'axe_copper', 'quartz'].map((i) => R.dropModel(i)), 5, 1.2, { up: 0.6, cy: 0.1, y0: 0.15 })); await shot('res_sol');
+};

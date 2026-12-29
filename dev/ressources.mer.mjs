@@ -1,0 +1,2 @@
+export default async ({ page, shot, log }) => { await page.waitForFunction(() => window.ready); log(JSON.stringify(await page.evaluate(() => { R.world(7); const f = R.flora, c = f.list.filter((e) => e.t === 'coral' && e.isl === 'main' && e.y < -2.5)[4]; return R.view(c.x + 3, c.y + 1.5, c.z + 3, 0.785, -0.15, 0.4); }))); await shot('res_mer0');
+  log(JSON.stringify(await page.evaluate(() => { const f = R.flora, c = f.list.filter((e) => e.t === 'lily')[6]; return R.look(c.x, 0, c.z, 3.5, 1, 1.8, 0.4); }))); await shot('res_mer1'); };

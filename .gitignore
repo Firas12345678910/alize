@@ -1,0 +1,7 @@
+node_modules/
+dist/
+atelier/
+atelier4/
+dev/out/
+CONTRAT*.md
+.claude/

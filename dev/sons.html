@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Banc des sons</title><p>Banc des sons</p>
+<script type="module">
+import { Sound, SOUNDS, LOOPS } from '/src/audio.js';
+Object.assign(window, { Sound, SOUNDS, LOOPS });
+const SR = 48000;
+window.db = (v) => 20 * Math.log10(v + 1e-12);
+window.stats = (b) => { let p = 0, s = 0, n = 0, m = 0; const W = 2400; for (let k = 0; k < b.numberOfChannels; k++) { const a = b.getChannelData(k); for (let i = 0; i < a.length; i += W) { let e = 0; for (let j = i; j < Math.min(i + W, a.length); j++) { const v = a[j]; if (!Number.isFinite(v)) return { bad: 1 }; e += v * v; if (Math.abs(v) > p) p = Math.abs(v); } s += e; n += W; m = Math.max(m, e / W); } } return { peak: db(p), rms: db(Math.sqrt(s / n)), max: db(Math.sqrt(m)) }; };
+// Rendu hors ligne ; plan : [[temps, fonction(snd)], ...]
+window.render = async (sec, plan, { base } = {}) => { const C = new OfflineAudioContext(2, sec * SR, SR), s = new Sound(); if (base) { s.buf = base.buf; s.load = () => { s.rev.buffer = s.impulse(1.5); s.done(s); }; } s.set(1, 0); s.start(C); await s.ready; for (const [t, f] of plan) { if (t <= 0) f(s); else C.suspend(t).then(() => { f(s); C.resume(); }); } const b = await C.startRendering(); return { b, s }; };
+window.pret = true;
+</script>

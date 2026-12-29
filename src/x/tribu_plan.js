@@ -1,0 +1,36 @@
+// Tout le plan de la tribu (camp, buissons, pieges) se deduit du monde seul : meme graine, meme plan.
+import { trailAt } from '../world.js';
+import { rng } from '../util.js';
+const { hypot, sin, cos, PI, abs, max, min, floor, round } = Math, TAU = PI * 2;
+let memo = null;
+export const TYPES = ['fosse', 'collet', 'dards', 'tronc'];
+export function plan(W, { heightAt, shore, biomeAt }) {
+  const key = W.seed + ':' + (W.version || 0); if (memo?.key === key) return memo; const P = (memo = { key, ok: false, camp: null, bushes: [], traps: [], x: 0, z: 0, r: 0 });
+  const I = W.islands.find((i) => i.id === 'swamp'), L = W.landings?.swamp; if (!I || !L) return P; P.ok = true; P.x = I.x; P.z = I.z; P.r = I.r; P.land = [...L];
+  const r = rng((W.seed ^ 0x3c6ef35f) >>> 0), R = Math.ceil(I.r * 1.35), n = R * 2 + 1, X0 = round(I.x) - R, Z0 = round(I.z) - R, h = new Float32Array(n * n), ok = new Uint8Array(n * n), Q = new Int32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = heightAt(X0 + i, Z0 + j);
+  const at = (x, z) => { const i = round(x) - X0, j = round(z) - Z0; return i > 1 && j > 1 && i < n - 2 && j < n - 2 ? j * n + i : -1; }, slope = (k) => hypot(h[k + 1] - h[k - 1], h[k + n] - h[k - n]) / 2;
+  // ce qu'un joueur atteint a pied, sans pente raide, depuis le debarcadere
+  let a = 0, b = 0; const k0 = at(L[0], L[1]); if (k0 < 0) return P; ok[k0] = 1; Q[b++] = k0; while (a < b) { const k = Q[a++], i = k % n, j = floor(k / n); if (i < 2 || j < 2 || i > n - 3 || j > n - 3) continue; for (const d of [1, -1, n, -n]) { const m = k + d; if (ok[m] || h[m] < 0.15 || slope(m) > 0.85) continue; ok[m] = 1; Q[b++] = m; } }
+  const reach = (x, z) => { const k = at(x, z); return k >= 0 && !!ok[k]; }, places = (W.places || []).filter((q) => q.island === 'swamp'), ents = (W.caves || []).filter((c) => c.island === 'swamp').flatMap((c) => [c.entrance, ...(c.exits || [])]).filter(Boolean);
+  const dPlace = (x, z) => places.reduce((m, q) => min(m, hypot(q.x - x, q.z - z) - q.r), 1e9), dEnt = (x, z) => ents.reduce((m, q) => min(m, hypot(q.x - x, q.z - z)), 1e9), dLand = (x, z) => hypot(x - L[0], z - L[1]), near = (A, x, z) => A.reduce((m, q) => min(m, hypot(q.x - x, q.z - z)), 1e9), land = (x, z) => biomeAt(x, z) === 'swamp';
+  // camp : replat le plus uni, loin des lieux, des grottes et de la plage
+  for (const [cr, bump, dp] of [[10, 0.9, 12], [9.5, 1.4, 9], [9, 2, 7], [8.5, 2.8, 5], [8, 3.6, 4]]) { let best = -1e9; for (let q = 0; q < b; q += 5) { const k = Q[q], x = X0 + (k % n), z = Z0 + floor(k / n); if (dLand(x, z) < 42 || shore(x, z) < cr + 1 || dPlace(x, z) < cr + dp || dEnt(x, z) < cr + 9) continue; let lo = 1e9, hi = -1e9, bad = 0; for (let t = 0; t < 12; t++) for (const m of [0.5, 1]) { const u = x + cos(t * 0.5236) * cr * m, v = z + sin(t * 0.5236) * cr * m, y = heightAt(u, v); lo = min(lo, y); hi = max(hi, y); if (trailAt(u, v) > 0.25) bad++; if (!reach(u, v)) bad++; } if (lo < 0.45 || hi - lo > bump || bad > 2) continue; const s = -(hi - lo) * 12 - bad * 3 + min(dPlace(x, z), 30) * 0.35 + min(dLand(x, z), 110) * 0.05; if (s > best) { best = s; P.camp = { x, z, y: heightAt(x, z), r: cr }; } } if (P.camp) break; }
+  const C = P.camp, dCamp = (x, z) => (C ? hypot(C.x - x, C.z - z) : 1e9);
+  if (C) { let bd = 1e9; C.a = 0; for (let t = 0; t < 48; t++) for (let d = C.r + 1; d < 46; d += 1.5) { const u = C.x + cos(t * TAU / 48) * d, v = C.z + sin(t * TAU / 48) * d; if (!reach(u, v)) break; if (trailAt(u, v) > 0.5) { if (d < bd) { bd = d; C.a = t * TAU / 48; } break; } } } // entree : cote du sentier
+  // pieges : sur les sentiers (decales d'un cote, l'autre cote reste libre) puis entre les arbres
+  const flat = (x, z, R, m) => { for (let t = 0; t < 8; t++) { const k = at(x + cos(t * 0.785) * R, z + sin(t * 0.785) * R); if (k < 0 || !ok[k] || slope(k) > m) return false; } return true; };
+  const order = ['fosse', 'collet', 'dards', 'tronc', 'fosse', 'dards', 'collet', 'fosse', 'tronc', 'dards', 'collet', 'fosse', 'tronc', 'dards', 'collet', 'fosse'], fine = (x, z, gap) => reach(x, z) && land(x, z) && shore(x, z) > 10 && dLand(x, z) > 30 && dPlace(x, z) > 6 && dEnt(x, z) > 13 && dCamp(x, z) > (C?.r || 0) + 3.5 && near(P.traps, x, z) > gap;
+  for (let k = 0, t = 0; k < order.length; k++) { const trail = k < 10; for (t = 0; t < 1600; t++) { const m = Q[floor(r() * b)], x = X0 + (m % n) + r() - 0.5, z = Z0 + floor(m / n) + r() - 0.5, T = trailAt(x, z), gap = 15 - t / 200; if (trail ? T < 0.75 : T > 0.02) continue; if (!fine(x, z, gap)) continue;
+    let dir = r() * TAU; if (trail) { let bs = -1; for (let q = 0; q < 16; q++) { const w = (q / 16) * PI; let s = 0; for (const d of [-4, -2.5, 2.5, 4]) s += trailAt(x + sin(w) * d, z + cos(w) * d); if (s > bs) { bs = s; dir = w; } } if (bs < 2.6) continue; }
+    const side = r() < 0.5 ? -1 : 1, nx = cos(dir) * side, nz = -sin(dir) * side, off = trail ? 1.15 : 0, tx = x + nx * off, tz = z + nz * off; if (!flat(tx, tz, 1.6, trail ? 0.42 : 0.3)) continue;
+    let pass = true; if (trail) for (const d of [-0.4, -1, -1.6]) for (const f of [-2.5, -1.2, 0, 1.2, 2.5]) { const q = at(x + nx * d + sin(dir) * f, z + nz * d + cos(dir) * f); if (q < 0 || !ok[q] || slope(q) > 0.7) pass = false; } if (!pass) continue;
+    P.traps.push({ i: P.traps.length, type: order[k], x: tx, z: tz, y: heightAt(tx, tz), rot: side > 0 ? dir : dir + PI, trail }); break; } } // rot : le cote libre est toujours en -x local
+  // buissons : leurres et cachettes ; good = un Croque-Brume peut s'y cacher
+  const put = (x, z, good) => P.bushes.push({ i: P.bushes.length, x, z, y: heightAt(x, z), s: 0.92 + r() * 0.26, rot: r() * TAU, v: r() < 0.5 ? 0 : 1, good }), site = (x, z, g) => reach(x, z) && land(x, z) && trailAt(x, z) < 0.05 && flat(x, z, 1.2, 0.5) && near(P.traps, x, z) > 3.3 && dCamp(x, z) > (C?.r || 0) + 3 && dPlace(x, z) > (g ? 6 : 2.5) && dEnt(x, z) > (g ? 13 : 7) && dLand(x, z) > (g ? 34 : 13) && shore(x, z) > (g ? 11 : 5);
+  for (const T of P.traps) if (T.i % 2 === 0) for (let t = 0; t < 40; t++) { const w = r() * TAU, d = 5 + r() * 3.5, x = T.x + cos(w) * d, z = T.z + sin(w) * d; if (site(x, z, true) && near(P.bushes, x, z) > 5) { put(x, z, true); break; } } // le piege attire la tribu
+  for (let t = 0; t < 9000 && P.bushes.length < 25; t++) { const m = Q[floor(r() * b)], x = X0 + (m % n) + r() - 0.5, z = Z0 + floor(m / n) + r() - 0.5; if (!site(x, z, true) || near(P.bushes, x, z) < 8) continue; let tr = 0; for (let q = 0; q < 8; q++) if (trailAt(x + cos(q * 0.785) * 5, z + sin(q * 0.785) * 5) > 0.3) tr = 1; if (!tr && r() < 0.75) continue; put(x, z, true); if (r() < 0.45) for (let q = 0; q < 14; q++) { const w = r() * TAU, d = 3.4 + r() * 1.4, u = x + cos(w) * d, v = z + sin(w) * d; if (site(u, v, true) && near(P.bushes, u, v) > 3.2) { put(u, v, true); break; } } }
+  for (let t = 0, c = 0; t < 6000 && c < 14; t++) { const m = Q[floor(r() * b)], x = X0 + (m % n) + r() - 0.5, z = Z0 + floor(m / n) + r() - 0.5; if (site(x, z, false) && near(P.bushes, x, z) > 5 && (c > 3 || dLand(x, z) < 32)) { put(x, z, false); c++; } }
+  return P;
+}
+export const spots = (W, api) => { const P = plan(W, api); return [...(P.camp ? [[P.camp.x, P.camp.z, P.camp.r + 0.5]] : []), ...P.bushes.map((b) => [b.x, b.z, 1.5]), ...P.traps.map((t) => [t.x, t.z, t.type === 'fosse' ? 1.7 : 2.1])]; };

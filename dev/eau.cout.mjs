@@ -1,0 +1,1 @@
+export default async ({ page, log }) => { await page.waitForFunction('window.ready'); log(await page.evaluate(() => { const [x, z] = S.at(0.9, 1); S.time = 0.42; S.cam(x, 1.2, z, -Math.PI / 2 - 0.9, -0.3); S.run(60); const a = [0, 1, 2, 3, 4].map(() => S.bench(300)); return a.join(' | '); })); };

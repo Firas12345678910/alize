@@ -1,0 +1,1 @@
+{"name":"alize","private":true,"version":"1.0.0","type":"module","scripts":{"dev":"vite --port 5188 --strictPort","build":"vite build"},"dependencies":{"@fontsource/jersey-10":"^6.0.0","@fontsource/pixelify-sans":"^6.0.0","three":"^0.188.0"},"devDependencies":{"playwright-core":"^1.66.1","vite":"^8.4.6","vite-plugin-singlefile":"^2.3.4"}}

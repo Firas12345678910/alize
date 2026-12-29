@@ -1,0 +1,6 @@
+// marche reelle (src/physics.js) de l'entree au fond de chaque grotte et retour, plusieurs graines
+export default async ({ page, log }) => { await page.waitForFunction('window.ready'); log(await page.evaluate(async () => {
+  const P = await import('/src/physics.js'), out = []; const b = { boxes: [], ramps: [] }, fl = { near: () => [] };
+  for (const s of [1, 2, 3, 4, 5, 6]) { G.W.generateWorld(s); for (const c of G.C.caves) { const e = c.entrance, x = e.x - e.dx * 5, z = e.z - e.dz * 5, go = [{ x: e.x, z: e.z }, ...c.path], p = { x, z, y: G.W.heightAt(x, z) }; let far = 0, fall = 0, stuck = ''; const pts = [...go, ...go.slice().reverse(), { x, z }];
+    for (const [i, t] of pts.entries()) { let n = 0; for (; n < 1500; n++) { const dx = t.x - p.x, dz = t.z - p.z, d = Math.hypot(dx, dz); if (d < 0.7) break; P.moveBody(p, (dx / d) * 0.075, (dz / d) * 0.075, b, fl); const g = P.groundAt(b, p.x, p.z, p.y, 0.3)[0]; fall = Math.max(fall, Math.abs(g - p.y)); p.y = g; } if (n === 1500) { stuck = `bloque vers ${i}/${pts.length} y=${p.y.toFixed(1)}`; break; } }
+    if (stuck || fall > 0.6) out.push(`${s} ${c.id} ${stuck} saut ${fall.toFixed(2)}`); } } return out.length ? out.join('\n') : '36 grottes parcourues aller-retour sans blocage'; })); };

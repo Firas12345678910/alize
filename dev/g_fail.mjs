@@ -1,0 +1,1 @@
+const WD = await import('../src/world.js'), W = WD.W; W.maxT = 8; const C = {}; const t0 = performance.now(); let n = 0; for (let s = +process.argv[2]; performance.now() - t0 < 80000; s++) { WD.generateWorld(s); n += W.tries; for (const f of [...W.fails]) console.log(s, f.slice(0, 110)); } console.log(n, 'essais');

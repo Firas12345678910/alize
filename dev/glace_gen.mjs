@@ -1,0 +1,6 @@
+// Generation seule, dans node : node dev/glace_gen.mjs 1 25   (graines 1..25)
+const [a = 1, b = 25] = process.argv.slice(2).map(Number); const WD = await import('../src/world.js'); const W = WD.W; let T = 0, bad = 0, mx = 0; const why = {};
+if (process.env.M) W.maxT = +process.env.M; const L = process.env.S ? process.env.S.split(',').map(Number) : Array.from({ length: b - a + 1 }, (_, i) => a + i);
+for (const s of L) { const t0 = performance.now(); WD.generateWorld(s); const t = performance.now() - t0; T += t; mx = Math.max(mx, t); for (const f of W.fails) { const k = f.replace(/[\d.]+/g, '#').slice(0, 70); why[k] = (why[k] || 0) + 1; } if (W.issues.length) { bad++; console.log('graine', s, 'ECHEC', W.issues.slice(0, 3)); }
+  const f = W.islands[4] || { r: 0 }; if (process.env.V) console.log(s, `${(t / 1000).toFixed(1)} s, ${W.tries} essais, ile r=${f.r.toFixed(0)}`, W.mont ? `sommet ${W.mont.y.toFixed(1)} pied ${W.mont.r.toFixed(0)}` : '', (W.climbs || []).map((c) => `${c.cave} y=${c.y?.toFixed(1)} paroi max ${c.max?.toFixed(1)}`).join(' | ')); }
+console.log(`${L.length} graines, ${bad} echec, moyenne ${(T / L.length / 1000).toFixed(2)} s, max ${(mx / 1000).toFixed(1)} s`); console.log(Object.entries(why).sort((a, b) => b[1] - a[1]).slice(0, 25).map(([k, n]) => n + ' ' + k).join('\n'));
