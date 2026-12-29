@@ -92,7 +92,8 @@ export class Coop {
   recu(m) {
     const { C } = this, { ui, builds, drops, canoes, life, ext, burst } = C, G = this.G; const F = C.flora, qui = this.joueurs.get(m.de);
     switch (m.t) {
-      case '_etat': if (this.on && (m.e === 'coupe' || m.e === 'ailleurs')) this.coupure(m.e); this.menu.maj(); return;
+      case 'ferme': if (this.on) { if (ui.cursor) ui.dropCursor(); this.garder(); } return;
+      case '_etat': if (m.e === 'clos') { this.compte = null; this.retour = null; if (this.on) return this.sortir('Le serveur vient de fermer. Ton monde est sauvegardé'); return this.menu.maj(); } if (this.on && (m.e === 'coupe' || m.e === 'ailleurs')) this.coupure(m.e); this.menu.maj(); return;
       case 'sanscompte': this.compte = null; this.menu.maj(m); return;
       case 'compte': this.compte = m; if (this.retour) { const id = this.retour; this.retour = null; this.reprise = true; this.envoi({ t: 'mondeEntrer', id, moi: this.dernier || undefined }); } this.menu.maj(); return;
       case 'non': if (this.reprise && m.pour === 'mondeEntrer') { this.reprise = false; this.on = true; this.sortir(m.m); return; } this.menu.non(m); if (this.on) ui.msg(m.m); return;

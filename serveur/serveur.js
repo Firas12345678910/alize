@@ -6,6 +6,9 @@ import { Fichiers, Nuage } from './stock.js';
 import { Monde, propre } from './monde.js';
 
 const PORT = +process.env.PORT || 8080, LETTRES = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+// FIN : heure de fermeture (secondes depuis 1970, 0 = jamais). Le serveur previent, range tout, puis refuse les connexions.
+const FIN = (+process.env.FIN || 0) * 1000, clos = () => FIN > 0 && Date.now() >= FIN;
+const avis = () => { const n = Math.max(1, Math.ceil((FIN - Date.now()) / 60000)); return { t: 'info', m: `Le serveur ferme dans ${n} minute${n > 1 ? 's' : ''}. Tout sera sauvegardé` }; };
 const LIMITES = { joueurs: 8, mondes: 5, membres: 30, amis: 100 };
 const stock = process.env.STOCK === 'firestore' ? await Nuage.ouvrir() : new Fichiers(process.env.DONNEES || './donnees');
 const code = (n) => Array.from({ length: n }, () => LETTRES[randomInt(LETTRES.length)]).join(''), hache = (s) => createHash('sha256').update(s).digest('hex');
@@ -63,7 +66,7 @@ const FAIRE = {
     const w = await monde(id); if (l.j?.monde === w && !m.moi) return; await quitter(l); const f = w.fiche; if (w.joueurs.size >= LIMITES.joueurs) NON(`Ce monde est plein (${LIMITES.joueurs} joueurs)`); if (!f.membres.includes(c.id)) { if (f.membres.length >= LIMITES.membres) NON('Ce monde a trop de membres'); f.membres.push(c.id); await stock.ecrire('mondes', id, f); } if (!c.mondes.includes(id)) { c.mondes.push(id); await garde(c); }
     if (!mondes.has(id)) mondes.set(id, w); const cleSac = `${id}_${c.id}`; if (m.moi) await stock.ecrire('sacs', cleSac, propre(m.moi)); const moi = await stock.lire('sacs', cleSac); if (l.ferme) return;
     const pris = new Set([...w.joueurs.values()].map((j) => j.teinte)); let teinte = f.membres.indexOf(c.id) % 8; while (pris.has(teinte)) teinte = (teinte + 1) % 8; const j = { id: c.id, nom: c.nom, teinte, lien: l, monde: w, p: null, dort: false };
-    l.envoi({ t: 'monde', id, nom: f.nom, code: f.code, chef: f.chef, moi, teinte, etat: w.etat(), verrous: [...w.verrou], joueurs: [...w.joueurs.values()].map((q) => ({ id: q.id, nom: q.nom, teinte: q.teinte, p: q.p })) }); w.entrer(j); l.j = j; prevenirAmis(c); montrer(c.id, ...f.membres); },
+    l.envoi({ t: 'monde', id, nom: f.nom, code: f.code, chef: f.chef, moi, teinte, etat: w.etat(), verrous: [...w.verrou], joueurs: [...w.joueurs.values()].map((q) => ({ id: q.id, nom: q.nom, teinte: q.teinte, p: q.p })) }); w.entrer(j); l.j = j; if (FIN && FIN - Date.now() < 600e3) l.envoi(avis()); prevenirAmis(c); montrer(c.id, ...f.membres); },
   async mondeQuitter(l) { await quitter(l); },
   async mondeInviter(l, m) { const c = l.compte, w = l.j?.monde, a = await compte(m.id); if (!w || !a || !c.amis.includes(a.id)) return; if (w.fiche.exclus.includes(a.id)) NON(`${a.nom} a été exclu de ce monde`); if (!w.fiche.invites.includes(a.id)) { w.fiche.invites.push(a.id); w.fiche.change = true; w.sale = true; } const q = enLigne(a.id); if (!q) NON(`${a.nom} n’est pas en ligne`); q.envoi({ t: 'invitation', de: c.nom, id: w.id, nom: w.fiche.nom }); l.envoi({ t: 'info', m: `Invitation envoyée à ${a.nom}` }); },
   async mondeRegler(l, m) { const f = await fiche(m.id); if (f?.chef !== l.compte.id) return; if (typeof m.ouvert === 'boolean') f.ouvert = m.ouvert; const n = nomPropre(m.nom, 24); if (n) f.nom = n; await stock.ecrire('mondes', f.id, f); montrer(...f.membres, ...l.compte.amis); },
@@ -89,13 +92,18 @@ class Lien {
   async fin() { this.ferme = true; await this.file; await quitter(this).catch((e) => console.error(e)); if (this.compte && liens.get(this.compte.id) === this) { liens.delete(this.compte.id); prevenirAmis(this.compte); } }
 }
 
-const web = http.createServer((q, r) => { r.writeHead(q.url === '/' ? 200 : 404, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); r.end(q.url === '/' ? JSON.stringify({ jeu: 'alize', enLigne: liens.size, mondes: mondes.size }) : '{}'); });
+const web = http.createServer((q, r) => { r.writeHead(q.url === '/' ? 200 : 404, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); r.end(q.url === '/' ? JSON.stringify({ jeu: 'alize', enLigne: liens.size, mondes: mondes.size, ouvert: !clos(), fermeture: FIN ? new Date(FIN).toISOString() : null }) : '{}'); });
 const wss = new WebSocketServer({ server: web, maxPayload: 3e6, perMessageDeflate: { threshold: 2048 } });
-wss.on('connection', (ws, q) => { const ip = String(q.headers['x-forwarded-for'] || q.socket.remoteAddress).split(',').pop().trim(), l = new Lien(ws, ip); ws.lien = l; if (wss.clients.size > 900) return ws.close(1013, 'plein'); ws.on('message', (d, bin) => { if (!bin) l.recu(d.toString()); }); ws.on('pong', () => (l.vivant = true)); ws.on('error', () => {}); ws.on('close', () => l.fin()); });
+wss.on('connection', (ws, q) => { const ip = String(q.headers['x-forwarded-for'] || q.socket.remoteAddress).split(',').pop().trim(), l = new Lien(ws, ip); ws.lien = l; if (clos()) { l.envoi({ t: 'ferme' }); return ws.close(4003, 'ferme'); } if (wss.clients.size > 900) return ws.close(1013, 'plein'); ws.on('message', (d, bin) => { if (!bin) l.recu(d.toString()); }); ws.on('pong', () => (l.vivant = true)); ws.on('error', () => {}); ws.on('close', () => l.fin()); });
 
 let avant = Date.now(); setInterval(() => { const h = Date.now(), dt = Math.min(5, (h - avant) / 1000); avant = h; for (const m of mondes.values()) if (m.joueurs.size) m.tic(dt); }, 1000);
 setInterval(() => { for (const m of mondes.values()) ranger(m).then(() => { if (!m.joueurs.size && !m.sale && mondes.get(m.id) === m) mondes.delete(m.id); }); }, +process.env.RANGER_MS || 30000);
 setInterval(() => { for (const ws of wss.clients) { if (!ws.lien.vivant) { ws.terminate(); continue; } ws.lien.vivant = false; ws.ping(); } const h = Date.now(); for (const [ip, L] of parIP) if (h - L.at(-1) > 3600e3) parIP.delete(ip); }, 25000);
+let annonce = Infinity, coupe = false; if (FIN) setInterval(async () => {
+  const s = (FIN - Date.now()) / 1000; for (const p of [600, 60]) if (s <= p && s > 0 && annonce > p) { annonce = p; for (const l of liens.values()) l.envoi(avis()); break; }
+  if (s > 0 || coupe) return; coupe = true; for (const l of liens.values()) l.envoi({ t: 'ferme' }); await new Promise((r) => setTimeout(r, 1500)); // le temps de recevoir les derniers sacs
+  await Promise.all([...mondes.values()].map((m) => { m.sale = true; return ranger(m); })); for (const ws of wss.clients) ws.close(4003, 'ferme'); console.log('Serveur ferme : duree ecoulee');
+}, 500);
 let fini = false; async function arret() { if (fini) return; fini = true; await Promise.all([...mondes.values()].map((m) => { m.sale = true; return ranger(m); })); for (const ws of wss.clients) ws.close(1012, 'redemarrage'); await new Promise((r) => setTimeout(r, 800)); await Promise.all([...wss.clients].map((ws) => ws.lien.file)); await Promise.all([...mondes.values()].map((m) => { m.sale = true; return ranger(m); })); process.exit(0); }
 process.on('SIGTERM', arret); process.on('SIGINT', arret); process.on('unhandledRejection', (e) => console.error('rejet', e));
 web.listen(PORT, () => console.log(`Alizé en ligne, port ${PORT}`));

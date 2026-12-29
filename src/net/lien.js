@@ -10,7 +10,7 @@ export class Lien {
     this.voulu = true; clearTimeout(this.t); if (this.ws && this.ws.readyState < 2) return; this.dire('connexion'); let ws; try { ws = this.ws = new WebSocket(SERVEUR); } catch { return this.rate(); }
     ws.onopen = () => { if (ws !== this.ws) return; this.essais = 0; this.dire('ouvert'); if (this.memoire) this.envoi({ t: 'entrer', ...this.memoire }); else this.recu({ t: 'sanscompte' }); };
     ws.onmessage = (e) => { if (ws !== this.ws) return; let m; try { m = JSON.parse(e.data); } catch { return; } if (m.t === 'cle') return this.garder({ id: m.id, cle: m.cle }); if (m.t === 'inconnu') { this.garder(null); m = { t: 'sanscompte', perdu: true }; } this.recu(m); };
-    ws.onclose = (e) => { if (ws !== this.ws) return; this.ws = null; if (e.code === 4001) { this.voulu = false; this.dire('ailleurs'); return; } this.rate(e.code === 1012 ? 3000 : 0); };
+    ws.onclose = (e) => { if (ws !== this.ws) return; this.ws = null; if (e.code === 4001) { this.voulu = false; this.dire('ailleurs'); return; } if (e.code === 4003) { this.voulu = false; this.dire('clos'); return; } this.rate(e.code === 1012 ? 3000 : 0); };
   }
   rate(min = 0) { if (!this.voulu) return this.dire('ferme'); this.essais++; this.dire('coupe'); this.t = setTimeout(() => this.ouvrir(), Math.max(min, Math.min(15000, 500 * 1.8 ** this.essais))); }
   fermer() { this.voulu = false; clearTimeout(this.t); const w = this.ws; this.ws = null; w?.close(); this.dire('ferme'); }

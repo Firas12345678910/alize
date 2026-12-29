@@ -39,4 +39,5 @@ Jusqu'à 8 joueurs dans un même monde : amis, invitations, mondes gardés sur l
 
 - **Essayer sur son PC :** `cd serveur && npm ci && node serveur.js`, puis `npm run dev` à la racine et ouvrir `http://localhost:5173/?serveur=ws://localhost:8080`.
 - **Mettre en ligne :** dans Google Cloud Shell, avec un projet dont la facturation est activée : `git clone https://github.com/Firas12345678910/alize && bash alize/serveur/deployer.sh`. Reporter l'adresse obtenue, en `wss://`, dans `src/net/config.js`.
+- **Durée :** le serveur ferme tout seul 2 heures après l'installation, en gardant les mondes. Relancer le script le rouvre. `DUREE_H=5 bash alize/serveur/deployer.sh` change la durée, `DUREE_H=0` la supprime.
 - **Tests :** `cd serveur && node test.js` pour le serveur, `node dev/coop.mjs` pour deux joueurs.
