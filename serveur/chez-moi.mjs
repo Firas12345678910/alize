@@ -1,0 +1,12 @@
+// Ouvre le serveur depuis ce PC, sans compte : node chez-moi.mjs [minutes]. Cloudflare Tunnel donne une adresse temporaire, a mettre dans src/net/config.js.
+import { spawn } from 'node:child_process'; import { Resolver } from 'node:dns/promises'; import path from 'node:path'; import fs from 'node:fs';
+const ici = import.meta.dirname, min = +process.argv[2] || 120, PORT = 8787, FIN = Math.ceil(Date.now() / 1000) + min * 60, exe = path.join(ici, 'outils/cloudflared-windows-amd64.exe'), fils = [];
+if (!fs.existsSync(exe)) { console.log('Il manque ' + exe + ' : https://github.com/cloudflare/cloudflared/releases'); process.exit(1); }
+const finir = (m, c = 0) => { console.log(m); for (const f of fils) f.kill(); process.exit(c); }; process.on('SIGINT', () => finir('Arrêt demandé')); process.on('SIGTERM', () => finir('Arrêt demandé'));
+// le serveur n'ecoute que ce PC : seul le tunnel y accede. Relance s'il tombe avant l'heure
+const serveur = () => { const s = spawn(process.execPath, ['serveur.js'], { cwd: ici, env: { ...process.env, PORT, HOTE: '127.0.0.1', FIN, STOCK: '', DONNEES: path.join(ici, 'donnees') }, stdio: 'inherit' }); fils[0] = s; s.on('exit', () => { if (Date.now() / 1000 < FIN) { console.log('Serveur relancé'); setTimeout(serveur, 1000); } }); }; serveur();
+const t = spawn(exe, ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`], { stdio: ['ignore', 'pipe', 'pipe'] }); fils[1] = t; let vu = false;
+// attend que l'adresse existe, en demandant a Cloudflare : interrogee trop tot, la box retiendrait qu'elle est inconnue
+const pret = async (u) => { const r = new Resolver(); r.setServers(['1.1.1.1', '1.0.0.1']); for (let i = 0; i < 60; i++) { await new Promise((k) => setTimeout(k, 2000)); try { if ((await r.resolve4(new URL(u).host)).length) break; } catch { /* pas encore */ } } await new Promise((k) => setTimeout(k, 5000)); console.log('ADRESSE ' + u); };
+const lire = (d) => { const s = String(d), u = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(s)?.[0]; if (u && !vu) { vu = true; pret(u); } if (/ ERR /.test(s)) console.log('tunnel :', s.trim().slice(0, 300)); }; t.stdout.on('data', lire); t.stderr.on('data', lire); t.on('exit', (c) => finir('Le tunnel s’est arrêté, code ' + c, 1));
+console.log('Fermeture à ' + new Date(FIN * 1000).toLocaleTimeString('fr-FR')); setTimeout(() => finir('Fermé : durée écoulée, mondes gardés dans serveur/donnees'), min * 60e3 + 15e3);

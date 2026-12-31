@@ -106,4 +106,4 @@ let annonce = Infinity, coupe = false; if (FIN) setInterval(async () => {
 }, 500);
 let fini = false; async function arret() { if (fini) return; fini = true; await Promise.all([...mondes.values()].map((m) => { m.sale = true; return ranger(m); })); for (const ws of wss.clients) ws.close(1012, 'redemarrage'); await new Promise((r) => setTimeout(r, 800)); await Promise.all([...wss.clients].map((ws) => ws.lien.file)); await Promise.all([...mondes.values()].map((m) => { m.sale = true; return ranger(m); })); process.exit(0); }
 process.on('SIGTERM', arret); process.on('SIGINT', arret); process.on('unhandledRejection', (e) => console.error('rejet', e));
-web.listen(PORT, () => console.log(`Alizé en ligne, port ${PORT}`));
+web.listen(PORT, process.env.HOTE || undefined, () => console.log(`Alizé en ligne, port ${PORT}`));

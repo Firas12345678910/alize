@@ -1,6 +1,7 @@
 // Connexion au serveur : compte garde dans ce navigateur, envois, reconnexion.
 import { SERVEUR } from './config.js';
-const CLE = 'alize.compte.' + SERVEUR, lire = () => { try { return JSON.parse(localStorage.getItem(CLE)); } catch { return null; } };
+// un seul compte meme si l'adresse du serveur change ; les essais sur ce PC ont le leur
+const CLE = 'alize.compte' + (/localhost|127\.0/.test(SERVEUR) ? '.essai' : ''), lire = () => { try { return JSON.parse(localStorage.getItem(CLE)); } catch { return null; } };
 export class Lien {
   constructor(recu) { this.recu = recu; this.etat = 'ferme'; this.essais = 0; this.voulu = false; this.memoire = lire(); }
   get possible() { return !!SERVEUR; }

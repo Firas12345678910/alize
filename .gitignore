@@ -7,3 +7,4 @@ CONTRAT*.md
 .claude/
 serveur/node_modules/
 serveur/donnees/
+serveur/outils/
